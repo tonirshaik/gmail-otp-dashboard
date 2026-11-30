@@ -108,6 +108,32 @@
       } catch (e) { res(null); }
     });
   }
+  function pageHay() {
+    var h = "";
+    try { h = (document.body.innerText || "").slice(0, 8000); } catch (e) {}
+    try {
+      Array.prototype.forEach.call(document.querySelectorAll("input"), function (i) {
+        if (i.type !== "password" && i.value && i.value.length < 100) h += " " + i.value;
+      });
+    } catch (e) {}
+    return h.toLowerCase();
+  }
+  function pickTfa(list) {
+    if (list.length === 1) return list[0];
+    var hay = pageHay();
+    var hit = list.filter(function (x) {
+      var l = String(x.label || "").trim().toLowerCase();
+      return l.length >= 3 && hay.indexOf(l) >= 0;
+    });
+    hit = hit.filter(function (a) {
+      var al = String(a.label).trim().toLowerCase();
+      return !hit.some(function (b) {
+        var bl = String(b.label).trim().toLowerCase();
+        return bl !== al && bl.indexOf(al) >= 0;
+      });
+    });
+    return hit.length === 1 ? hit[0] : null;
+  }
   async function tick() {
     if (busy || quit) return;
     var t = findTargets();
@@ -122,8 +148,8 @@
       var d = r.data || {};
       var code = "";
       if (d.email && !d.email.expired && d.email.confidence === "high") code = d.email.code;
-      else if (d.tfa && d.tfa.length === 1) {
-        var x = d.tfa[0];   // ext_fill_v2: মেয়াদ ৩ সেকেন্ডের কম থাকলে পরের কোড বসাবে
+      else if (d.tfa && d.tfa.length && pickTfa(d.tfa)) {
+        var x = pickTfa(d.tfa);   // ext_fill_v2: মেয়াদ ৩ সেকেন্ডের কম থাকলে পরের কোড বসাবে
         code = (x.remaining_ms != null && x.remaining_ms < 3000 && x.next_code) ? x.next_code : x.code;
       }
       if (code && CODE_OK.test(code) && fill(t, code, false)) stop(true);
