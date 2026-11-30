@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.97.1 - 2026-11-30 (patch)
+- test: tiny extension change to trigger update banner
+
 ## v1.97.0 - 2026-11-30 (minor)
 - feat: one-click extension update (folder pick once)
 
