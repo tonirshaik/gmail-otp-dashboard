@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.100.4 - 2026-11-30 (patch)
+- fix: home cards catch up with recent codes
+
 ## v1.100.3 - 2026-11-30 (patch)
 - fix: avatar ring square, dashed line orbits only on pinned cards
 
