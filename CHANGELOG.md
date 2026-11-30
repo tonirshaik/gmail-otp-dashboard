@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.100.3 - 2026-11-30 (patch)
+- fix: avatar ring square, dashed line orbits only on pinned cards
+
 ## v1.100.2 - 2026-11-30 (patch)
 - fix: remove corner brackets from OTP cards
 
