@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.100.8 - 2026-11-30 (patch)
+- fix: extension code boxes stay on one line and shrink with length
+
 ## v1.100.7 - 2026-11-30 (patch)
 - fix: match Meta emails to facebook.com in extension
 
