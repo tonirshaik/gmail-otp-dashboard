@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.97.0 - 2026-11-30 (minor)
+- feat: one-click extension update (folder pick once)
+
 ## v1.96.2 - 2026-11-30 (patch)
 - fix: ignore CSP nonce in update check
 
