@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.100.6 - 2026-11-30 (patch)
+- fix: recognize Meta 'get back into your account' code emails
+
 ## v1.100.5 - 2026-11-30 (patch)
 - fix: home card catch-up polls every 2 seconds
 
