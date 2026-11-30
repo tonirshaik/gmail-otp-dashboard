@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.96.1 - 2026-11-30 (patch)
+- fix: card background turned cyan after CSS cleanup
+
 ## v1.96.0 - 2026-11-28 (minor)
 - feat: extension shows update banner when new build is available
 
