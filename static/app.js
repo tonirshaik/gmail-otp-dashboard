@@ -138,6 +138,6 @@ applyItem(it,false);
 });
 }).catch(function(){}).then(function(){busy=false});
 }
-setInterval(poll,5000);
+setInterval(poll,2000);
 document.addEventListener("visibilitychange",poll);
 })();
