@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.96.2 - 2026-11-30 (patch)
+- fix: ignore CSP nonce in update check
+
 ## v1.96.1 - 2026-11-30 (patch)
 - fix: card background turned cyan after CSS cleanup
 
