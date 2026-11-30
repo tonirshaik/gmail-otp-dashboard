@@ -1814,34 +1814,6 @@ html body:has(#dashboardSection.hidden){background:linear-gradient(rgba(3,8,20,.
 /* hud-card-bgfix */
 :root[data-theme=dark] .otp-card::before { background-color: transparent !important; }
 
-/* avatar-square-ring */
-:root[data-theme=dark] .otp-card.otp-card.otp-card.otp-card .svc-avatar::after {
-  inset: -4px !important;
-  border-radius: 15px !important;
-  animation: none !important;
-  transform: none !important;
-}
-:root[data-theme=dark] .otp-card.otp-card.otp-card.otp-card .svc-avatar::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #5ab4ff;
-  pointer-events: none;
-  z-index: 2;
-  offset-path: inset(-3px round 14px);
-  offset-rotate: 0deg;
-  offset-distance: 0%;
-}
-@media (prefers-reduced-motion: no-preference) {
-  :root[data-theme=dark] .otp-card.otp-card.otp-card.otp-card .svc-avatar::before {
-    animation: avRingDot 6s linear infinite !important;
-  }
-}
-@keyframes avRingDot { to { offset-distance: 100%; } }
 
 /* card-no-corners */
 :root[data-theme=dark] .otp-card.otp-card.otp-card::before {
@@ -1851,5 +1823,21 @@ html body:has(#dashboardSection.hidden){background:linear-gradient(rgba(3,8,20,.
   :root[data-theme=dark] .otp-container .otp-card.otp-card.otp-card::before,
   :root[data-theme=dark] .otp-card.otp-card.otp-card:has(.card-pin.pinned)::before {
     background-size: 0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0, auto 100%, 16px 16px !important;
+  }
+}
+
+/* avatar-ring-pinned */
+:root[data-theme=dark] .otp-card.otp-card.otp-card .svc-avatar::after {
+  inset: -4px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  opacity: 1 !important;
+  animation: none !important;
+  transform: none !important;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20100%20100%27%20preserveAspectRatio%3D%27none%27%3E%3Crect%20x%3D%271%27%20y%3D%271%27%20width%3D%2798%27%20height%3D%2798%27%20rx%3D%2730%27%20fill%3D%27none%27%20stroke%3D%27%2322d3ee%27%20stroke-width%3D%271.5%27%20stroke-dasharray%3D%275%204%27%20vector-effect%3D%27non-scaling-stroke%27%20opacity%3D%27.85%27%3E%3C%2Frect%3E%3C%2Fsvg%3E") center / 100% 100% no-repeat !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme=dark] .otp-card.otp-card.otp-card:has(.card-pin.pinned) .svc-avatar::after {
+    background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20100%20100%27%20preserveAspectRatio%3D%27none%27%3E%3Crect%20x%3D%271%27%20y%3D%271%27%20width%3D%2798%27%20height%3D%2798%27%20rx%3D%2730%27%20fill%3D%27none%27%20stroke%3D%27%2322d3ee%27%20stroke-width%3D%271.5%27%20stroke-dasharray%3D%275%204%27%20vector-effect%3D%27non-scaling-stroke%27%20opacity%3D%27.85%27%3E%3Canimate%20attributeName%3D%27stroke-dashoffset%27%20from%3D%270%27%20to%3D%27-90%27%20dur%3D%274s%27%20repeatCount%3D%27indefinite%27%2F%3E%3C%2Frect%3E%3C%2Fsvg%3E") !important;
   }
 }
