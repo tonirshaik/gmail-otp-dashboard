@@ -105,3 +105,8 @@ body { width: 320px; background: #0B0D12; color: #F2F4F8; padding: 14px; }
 }
 
 /* update-test-v1: শুধু আপডেট বার পরীক্ষার জন্য, কিছু বদলায় না */
+
+/* one-line-code-v1 */
+.code { flex-wrap: nowrap !important; gap: var(--gp, 5px) !important; }
+.code .dg { width: var(--w, 36px) !important; height: var(--h, 48px) !important; font-size: var(--fs, 26px) !important; border-radius: var(--r, 10px) !important; flex: 0 1 auto; min-width: 0; padding: 0; }
+.code .gap { flex: none; }

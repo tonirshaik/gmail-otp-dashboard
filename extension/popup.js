@@ -37,6 +37,15 @@ function setCode(node, code) {
     if (split && i === split) node.appendChild(el("span", "gap", ""));
     node.appendChild(el("span", "dg", s.charAt(i)));
   }
+  /* ONE_LINE_CODE_V1 */
+  var n = s.length || 1, gp = n > 9 ? 3 : 5;
+  var avail = 266 - (n + (split ? 1 : 0) - 1) * gp - (split ? 8 : 0);
+  var w = Math.max(10, Math.min(36, Math.floor(avail / n)));
+  node.style.setProperty("--gp", gp + "px");
+  node.style.setProperty("--w", w + "px");
+  node.style.setProperty("--h", Math.round(w * 1.33) + "px");
+  node.style.setProperty("--fs", Math.max(11, Math.min(26, Math.round(w * 0.7))) + "px");
+  node.style.setProperty("--r", (w < 24 ? 5 : w < 32 ? 8 : 10) + "px");
 }
 function icon(kind) {
   const NS = "http://www.w3.org/2000/svg";
