@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.100.1 - 2026-11-30 (patch)
+- fix: avatar ring now square, tight fit, dot orbits border
+
 ## v1.100.0 - 2026-11-30 (minor)
 - feat: extension fills codes inside iframes and shadow DOM
 
