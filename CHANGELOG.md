@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.100.0 - 2026-11-30 (minor)
+- feat: extension fills codes inside iframes and shadow DOM
+
 ## v1.99.0 - 2026-11-30 (minor)
 - feat: extension picks the right 2FA account by page text
 
