@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.100.5 - 2026-11-30 (patch)
+- fix: home card catch-up polls every 2 seconds
+
 ## v1.100.4 - 2026-11-30 (patch)
 - fix: home cards catch up with recent codes
 
