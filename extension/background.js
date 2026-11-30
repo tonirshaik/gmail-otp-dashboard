@@ -129,7 +129,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
   if (msg.type === "get") {
     let host = "";
     if (sender.tab && sender.tab.url) {
-      try { host = new URL(sender.tab.url).hostname; } catch (e) {}
+      try { host = new URL(sender.frameId ? (sender.url || sender.tab.url) : sender.tab.url).hostname; } catch (e) {}
     } else if (typeof msg.host === "string") {
       host = msg.host;
     }
@@ -140,6 +140,11 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
     const m0 = String(msg.mode || "full");
     const mode0 = sender.tab ? (["full", "tfa", "email"].indexOf(m0) >= 0 ? m0 : "full") : m0;
     api(host.toLowerCase(), mode0, typeof msg.hint === "string" ? msg.hint.slice(0, 254) : "").then(send);
+    return true;
+  }
+  if (msg.type === "tophint") {
+    if (!sender.tab) return;
+    chrome.tabs.sendMessage(sender.tab.id, { type: "hint" }, { frameId: 0 }).then((r) => send(r || null), () => send(null));
     return true;
   }
   if (msg.type === "files") {

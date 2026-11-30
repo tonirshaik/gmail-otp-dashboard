@@ -9,6 +9,6 @@
   "background": { "service_worker": "background.js" },
   "action": { "default_title": "OTP Dashboard", "default_popup": "popup.html", "default_icon": { "16": "icons/icon-192.png", "32": "icons/icon-192.png", "48": "icons/icon-192.png", "128": "icons/icon-512.png" } },
   "content_scripts": [
-    { "matches": ["https://*/*"], "js": ["content.js"], "run_at": "document_idle" }
+    { "matches": ["https://*/*"], "js": ["content.js"], "run_at": "document_idle", "all_frames": true }
   ]
 }

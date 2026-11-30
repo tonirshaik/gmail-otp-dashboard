@@ -124,7 +124,7 @@ function flash(btn, text) {
   setTimeout(() => { btn.textContent = old; }, 1200);
 }
 function fillIt(code, btn) {
-  chrome.tabs.sendMessage(tab.id, { type: "fill", code: code }, (r) => {
+  chrome.tabs.sendMessage(tab.id, { type: "fill", code: code, host: host }, (r) => {
     if (chrome.runtime.lastError) { flash(btn, "পেজ রিলোড করুন"); return; }
     flash(btn, r && r.ok ? "ভরা হয়েছে" : "ঘর পাইনি");
   });
