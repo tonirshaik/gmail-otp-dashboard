@@ -1810,3 +1810,6 @@ html body:has(#dashboardSection.hidden){background:linear-gradient(rgba(3,8,20,.
 :root[data-theme=light] .hl-badge.ok{color:#166534;background:rgba(22,101,52,.12)}
 :root[data-theme=light] .hl-badge.warn,:root[data-theme=light] .hl-tag.warn{color:#92400e;background:rgba(146,64,14,.12)}
 :root[data-theme=light] .hl-badge.bad,:root[data-theme=light] .hl-tag.bad{color:#b91c1c;background:rgba(185,28,28,.12)}
+
+/* hud-card-bgfix */
+:root[data-theme=dark] .otp-card::before { background-color: transparent !important; }
