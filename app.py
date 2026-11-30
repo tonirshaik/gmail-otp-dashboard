@@ -3934,6 +3934,8 @@ def _ext_match(host, domain, name):
         return True
     label = rd_.split(".")[0]
     slug = re.sub(r"[^a-z0-9]", "", str(name or "").lower())
+    _EXT_ALIAS_V1 = {"meta": "facebook", "metaaccountsecurity": "facebook", "facebookmail": "facebook"}
+    slug = _EXT_ALIAS_V1.get(slug, slug)
     return bool(slug) and slug == label
 
 EXT_TOKEN_TTL = 24 * 3600     # extension-er chabi 24 ghonta
