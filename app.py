@@ -343,7 +343,7 @@ _MARKETING = re.compile(
     r"shop now|buy now|cashback|voucher")
 _INTENT = re.compile(
     r"(?i)sign[-\s]?in|log[-\s]?in|\bverify\b|verification|\bconfirm|authenticate|do not share|"
-    r"don't share|never share|expires? in|valid for|will expire|within \d+ minutes?|শেয়ার করবেন না")
+    r"get back into|back into your account|regain access|don't share|never share|expires? in|valid for|will expire|within \d+ minutes?|শেয়ার করবেন না")
 _AFTER = re.compile(r"(?i)^\s*(?:is|as|are|was)\b[^\n]{0,70}?\b(?:code|otp|pin|passcode|password|কোড)\b")
 _LABEL = re.compile(r"(?i)(?:\bis|\bare|:|=|#|[-–—])\s*$")
 _IMPER = re.compile(r"(?i)\b(?:enter|type|input|use|submit|provide)\b[^\n]{0,40}$")
