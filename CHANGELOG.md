@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.100.7 - 2026-11-30 (patch)
+- fix: match Meta emails to facebook.com in extension
+
 ## v1.100.6 - 2026-11-30 (patch)
 - fix: recognize Meta 'get back into your account' code emails
 
