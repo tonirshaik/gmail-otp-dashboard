@@ -4111,6 +4111,30 @@ def _tg_handle_ext():
         print("[TG-EXT] error: " + type(e).__name__)
         _tg_reply("Could not send the file. Try again.")
 
+@app.route('/api/ext/files', methods=['POST'])
+def ext_files():
+    """ext_update_v1: extension nijer notun file ante pare (token + device-key lage)."""
+    if not _ext_token_ok():
+        return jsonify({"error": "Unauthorized Access"}), 401
+    if not _rate_ok("ext-files", 10, 600):
+        return jsonify({"error": "Too many requests. Wait a moment."}), 429
+    root = os.path.join(app.root_path, 'extension')
+    if not os.path.isdir(root):
+        return jsonify({"error": "Extension files not found"}), 404
+    origin = ORIGIN.rstrip('/')
+    build = _ext_build_id()
+    files = {}
+    try:
+        for name in sorted(os.listdir(root)):
+            p = os.path.join(root, name)
+            if not os.path.isfile(p) or not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+                continue
+            with open(p, 'r', encoding='utf-8') as f:
+                files[name] = f.read().replace('@@ORIGIN@@', origin).replace('@@BUILD@@', build)
+    except (OSError, UnicodeDecodeError):
+        return jsonify({"error": "Could not read the extension files"}), 500
+    return _no_store(jsonify({"files": files, "build": build}))
+
 @app.route('/api/ext/download')
 def ext_download():
     if not session.get('logged_in'):

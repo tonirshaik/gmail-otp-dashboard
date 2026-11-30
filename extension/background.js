@@ -104,6 +104,26 @@ async function login(password) {
   }
 }
 
+async function apiFiles() {
+  const t = await getTok();
+  if (!t) return { ok: false, status: 401, data: { error: "locked" } };
+  try {
+    const body = "{}";
+    const sh = await signHeaders(body);
+    const r = await fetch(DASH + "/api/ext/files", {
+      method: "POST",
+      credentials: "omit",
+      headers: Object.assign({ "Content-Type": "application/json", "Authorization": "Bearer " + t.token }, sh),
+      body: body
+    });
+    let data = {};
+    try { data = await r.json(); } catch (e) {}
+    return { ok: r.ok, status: r.status, data: data };
+  } catch (e) {
+    return { ok: false, status: 0, data: { error: "offline" } };
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, send) => {
   if (!msg) return;
   if (msg.type === "get") {
@@ -120,6 +140,11 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
     const m0 = String(msg.mode || "full");
     const mode0 = sender.tab ? (["full", "tfa", "email"].indexOf(m0) >= 0 ? m0 : "full") : m0;
     api(host.toLowerCase(), mode0, typeof msg.hint === "string" ? msg.hint.slice(0, 254) : "").then(send);
+    return true;
+  }
+  if (msg.type === "files") {
+    if (!sender.url || sender.url.indexOf(chrome.runtime.getURL("")) !== 0) return;
+    apiFiles().then(send);
     return true;
   }
   if (sender.tab) return;

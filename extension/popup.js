@@ -104,10 +104,10 @@ function showUpd(build) {
   b.appendChild(el("div", "upd-ic", "↓"));
   const tx = el("div", "htx");
   tx.appendChild(el("div", "ctitle", "নতুন এক্সটেনশন আছে"));
-  tx.appendChild(el("div", "csub wrap", "টেলিগ্রাম বটে /extension লিখে নতুন ZIP নিন।"));
+  tx.appendChild(el("div", "csub wrap", "এক ক্লিকে আপডেট হবে।"));
   b.appendChild(tx);
-  const bt = el("button", "btn primary", "ড্যাশবোর্ড");
-  bt.addEventListener("click", () => chrome.tabs.create({ url: DASH }));
+  const bt = el("button", "btn primary", "আপডেট করুন");
+  bt.addEventListener("click", () => chrome.tabs.create({ url: chrome.runtime.getURL("update.html") }));
   b.appendChild(bt);
   upd.appendChild(b);
 }
