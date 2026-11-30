@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.100.2 - 2026-11-30 (patch)
+- fix: remove corner brackets from OTP cards
+
 ## v1.100.1 - 2026-11-30 (patch)
 - fix: avatar ring now square, tight fit, dot orbits border
 
