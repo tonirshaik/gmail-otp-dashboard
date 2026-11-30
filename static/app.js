@@ -121,3 +121,23 @@ else{tags.push([lvl==="none"?"":"warn","No 2FA"]);bump()}
 }
 return '<div class="hl-row"><span class="hl-badge '+lvl+'"><i class="hl-dot"></i>'+lab+'</span>'+tags.map(function(t){return '<span class="hl-tag '+t[0]+'">'+escAttr(t[1])+'</span>'}).join("")+'</div>'
 }
+
+/* recent_v1: লাইভ ইভেন্ট মিস হলেও সার্ভার থেকে তাজা কোড তুলে কার্ড দেখায় */
+(function(){
+var busy=false;
+function poll(){
+if(busy||!dashboardIsOpen()||document.visibilityState!=="visible")return;
+busy=true;
+fetch("/api/recent",{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){
+if(!j)return;
+(j.items||[]).forEach(function(it){
+var k=String(it.email).toLowerCase();
+var cur=allItems.filter(function(x){return String(x.email).toLowerCase()===k})[0];
+if(cur&&isValidItem(cur)&&(cur.timestamp||0)>=(it.timestamp||0))return;
+applyItem(it,false);
+});
+}).catch(function(){}).then(function(){busy=false});
+}
+setInterval(poll,5000);
+document.addEventListener("visibilitychange",poll);
+})();

@@ -1146,6 +1146,7 @@ _subs = set()
 _subs_lock = threading.Lock()
 
 def broadcast_item(item):
+    _remember_item(item)  # recent_v1
     msg = json.dumps(item, ensure_ascii=False)
     with _subs_lock:
         for q in list(_subs):
@@ -2408,7 +2409,7 @@ _last_user_activity = time.time()                 # SSE stream idle hole bondho 
 _IDLE_SKIP = ('/api/push-status',)                # login lage na, check-er dorkar nai
 _IDLE_PUBLIC = ('/api/login', '/api/logout',      # session shesh hole-o ei gulo cholte hobe, nahole abar login kora jabe na
                 '/api/passkey/auth/options', '/api/passkey/auth/verify')
-_IDLE_BACKGROUND = ('/api/stream', '/api/ext/code', '/api/sms/list')               # background connection, "kaj kora" na
+_IDLE_BACKGROUND = ('/api/stream', '/api/ext/code', '/api/sms/list', '/api/recent')               # background connection, "kaj kora" na
 
 def _mark_active():
     global _last_user_activity
@@ -2674,6 +2675,45 @@ def sessions_revoke_others():
         print(f"[SESSIONS] revoke-others: {type(e).__name__}")
         return jsonify({"error": "Could not sign out. Try again."}), 500
     return jsonify({"ok": True, "count": r.deleted_count})
+
+# recent_v1: নতুন কোড ডাটাবেসে মনে রাখে, যাতে লাইভ ইভেন্ট মিস হলেও হোমে কার্ড আসে
+def _remember_item(item):
+    if prefs_collection is None:
+        return
+    code = item.get("code")
+    if not code or code in ("No emails found", "Error", "Code not found"):
+        return
+    try:
+        prefs_collection.update_one(
+            {"_id": "rc:" + str(item.get("email", "")).lower()},
+            {"$set": {"item": dict(item), "at": time.time()}}, upsert=True)
+    except Exception as e:
+        print("[RECENT] save failed: " + type(e).__name__)
+
+@app.route('/api/recent')
+def recent_codes():
+    if not session.get('logged_in'):
+        return jsonify({"error": "Unauthorized Access"}), 401
+    if prefs_collection is None:
+        return _no_store(jsonify({"items": []}))
+    if not _rate_ok("recent", 120, 60):
+        return jsonify({"error": "Too many requests. Wait a moment."}), 429
+    now = time.time()
+    items = []
+    try:
+        for d in prefs_collection.find({"_id": {"$regex": "^rc:"}, "at": {"$gt": now - 3600}}):
+            it = d.get("item") or {}
+            age = int(it.get("age_seconds", 0)) + int(now - d.get("at", now))
+            ttl = int(it.get("ttl_seconds") or OTP_TTL_SECONDS)
+            if age >= ttl:
+                continue
+            it = dict(it)
+            it["age_seconds"] = age
+            items.append(it)
+    except Exception as e:
+        print("[RECENT] read failed: " + type(e).__name__)
+        return jsonify({"error": "Could not load"}), 500
+    return _no_store(jsonify({"items": items}))
 
 @app.route('/api/ping', methods=['POST'])
 def ping():
