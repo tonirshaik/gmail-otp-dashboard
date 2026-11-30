@@ -4060,6 +4060,11 @@ def ext_code():
             print(f"[EXT] gmail-2fa: {type(e).__name__}")
     return _no_store(jsonify({"email": email_out, "tfa": tfa, "ext_build": _ext_build_id()}))
 
+def _ext_ver():
+    """ext_ver_v1: chrome://extensions-e dekhano version = app-er VERSION (auto bare)."""
+    v = str(APP_VERSION or "").strip()
+    return v if re.fullmatch(r"\d+(\.\d+){0,3}", v) else "1.0.0"
+
 def _ext_build_id():
     """upd_v1: extension file-er hash (10 char). File bodlale bodlay."""
     root = os.path.join(app.root_path, 'extension')
@@ -4089,7 +4094,7 @@ def _build_ext_zip():
             if not os.path.isfile(p):
                 continue
             with open(p, 'r', encoding='utf-8') as f:
-                txt = f.read().replace('@@ORIGIN@@', origin).replace('@@BUILD@@', _ext_build_id())
+                txt = f.read().replace('@@ORIGIN@@', origin).replace('@@BUILD@@', _ext_build_id()).replace('@@VERSION@@', _ext_ver())
             z.writestr('otp-extension/' + name, txt)
         for icon in ('icon-192.png', 'icon-512.png'):
             ip = os.path.join(app.root_path, 'static', 'icons', icon)
@@ -4130,7 +4135,7 @@ def ext_files():
             if not os.path.isfile(p) or not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
                 continue
             with open(p, 'r', encoding='utf-8') as f:
-                files[name] = f.read().replace('@@ORIGIN@@', origin).replace('@@BUILD@@', build)
+                files[name] = f.read().replace('@@ORIGIN@@', origin).replace('@@BUILD@@', build).replace('@@VERSION@@', _ext_ver())
     except (OSError, UnicodeDecodeError):
         return jsonify({"error": "Could not read the extension files"}), 500
     return _no_store(jsonify({"files": files, "build": build}))
@@ -4153,7 +4158,7 @@ def ext_download():
             if not os.path.isfile(p):
                 continue
             with open(p, 'r', encoding='utf-8') as f:
-                txt = f.read().replace('@@ORIGIN@@', origin).replace('@@BUILD@@', _ext_build_id())
+                txt = f.read().replace('@@ORIGIN@@', origin).replace('@@BUILD@@', _ext_build_id()).replace('@@VERSION@@', _ext_ver())
             z.writestr('otp-extension/' + name, txt)
         for icon in ('icon-192.png', 'icon-512.png'):
             ip = os.path.join(app.root_path, 'static', 'icons', icon)
