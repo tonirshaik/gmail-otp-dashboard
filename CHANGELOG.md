@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.100.9 - 2026-12-02 (patch)
+- fix: remove radar from dashboard HUD background
+
 ## v1.100.8 - 2026-11-30 (patch)
 - fix: extension code boxes stay on one line and shrink with length
 
