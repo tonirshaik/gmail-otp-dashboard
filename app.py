@@ -1991,7 +1991,7 @@ def _tg_handle_ext_pick(key):
         if len(data) > _TG_EXT_MAX:
             _tg_reply("ZIP is too big for Telegram (over 45 MB).")
             return
-        ok = _tg_send_file(fname, data, "%s - latest (main). Unzip, open the inner folder, then Chrome > Extensions > Load unpacked" % title)
+        ok = _tg_send_file(fname, data, "%s - latest (main). Unzip, open the inner folder, then Chrome > Extensions > Load unpacked" % title, auto_delete=True)
         if not ok:
             _tg_reply("Could not send the file. Try again.")
     except Exception as e:
@@ -4190,7 +4190,7 @@ def _tg_handle_ext():
             _tg_reply("Extension files not found on the server.")
             return
         ok = _tg_send_file("otp-extension.zip", data,
-                           "Extension v%s - unzip it, then Chrome > Extensions > Load unpacked" % APP_VERSION)
+                           "Extension v%s - unzip it, then Chrome > Extensions > Load unpacked" % APP_VERSION, auto_delete=True)
         if not ok:
             _tg_reply("Could not send the file. Try again.")
     except Exception as e:
@@ -5064,7 +5064,7 @@ def _auto_backup_ready():
     return bool(len(AUTO_BACKUP_PASSWORD) >= 8 and Fernet is not None and accounts_collection is not None
                 and prefs_collection is not None and telegram_ready())
 
-def _tg_send_file(filename, data, caption):
+def _tg_send_file(filename, data, caption, auto_delete=False):
     import urllib.request
     boundary = "----bk" + secrets.token_hex(12)
     parts = []
@@ -5077,7 +5077,12 @@ def _tg_send_file(filename, data, caption):
     req = urllib.request.Request(url, data=b"".join(parts),
                                  headers={"Content-Type": "multipart/form-data; boundary=" + boundary})
     with urllib.request.urlopen(req, timeout=60) as r:
-        return json.loads(r.read().decode("utf-8")).get("ok") is True
+        res = json.loads(r.read().decode("utf-8"))
+    if auto_delete and res.get("ok") is True:
+        mid = (res.get("result") or {}).get("message_id")
+        if mid:
+            _telegram_schedule_delete(mid)
+    return res.get("ok") is True
 
 def _auto_backup_run():
     docs = list(accounts_collection.find({}, {'_id': 0, 'email': 1, 'password': 1}))
