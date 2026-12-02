@@ -1961,6 +1961,43 @@ def _tg_handle_app():
     except Exception as e:
         print("[TG-APP] failed: " + type(e).__name__)
 
+# tg_ext_menu_v1: /extension -> 3 ta button; button chaple oi extension-er latest (main branch) ZIP pathay
+_TG_EXT_REPOS = {
+    "bvt": ("tonirshaik", "Bangla-Voice-Typing", "Bangla Voice Typing", "bangla-voice-typing.zip"),
+    "fbt": ("tonirshaik", "FB-Toolkit-", "FB Toolkit", "fb-toolkit.zip"),
+}
+_TG_EXT_MAX = 45 * 1024 * 1024
+
+def _tg_handle_ext_menu():
+    _tg_reply("কোন এক্সটেনশনের ZIP চান?", {"inline_keyboard": [
+        [{"text": "\U0001f9e9 Gmail OTP Dashboard", "callback_data": "x:app"}],
+        [{"text": "\U0001f9e9 Bangla Voice Typing", "callback_data": "x:bvt"}],
+        [{"text": "\U0001f9e9 FB Toolkit", "callback_data": "x:fbt"}]]})
+
+def _tg_handle_ext_pick(key):
+    if key == "app":
+        _tg_handle_ext()
+        return
+    info = _TG_EXT_REPOS.get(key)
+    if not info:
+        return
+    owner, repo, title, fname = info
+    try:
+        import urllib.request
+        url = "https://codeload.github.com/%s/%s/zip/refs/heads/main" % (owner, repo)
+        req = urllib.request.Request(url, headers={"User-Agent": "otp-dashboard"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = r.read(_TG_EXT_MAX + 1)
+        if len(data) > _TG_EXT_MAX:
+            _tg_reply("ZIP is too big for Telegram (over 45 MB).")
+            return
+        ok = _tg_send_file(fname, data, "%s - latest (main). Unzip, open the inner folder, then Chrome > Extensions > Load unpacked" % title)
+        if not ok:
+            _tg_reply("Could not send the file. Try again.")
+    except Exception as e:
+        print("[TG-EXT] pick error: " + type(e).__name__)
+        _tg_reply("Could not download %s from GitHub. Try again." % html_lib.escape(title))
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -1975,6 +2012,8 @@ def _tg_handle_callback(cb_id, data):
         _tg_handle_2fa("", data[3:])
     elif data.startswith("d:"):
         _tg_handle_device_out(data[2:])
+    elif data.startswith("x:"):
+        _tg_handle_ext_pick(data[2:])
 
 @app.route('/api/telegram/webhook', methods=['POST'])
 def telegram_webhook():
@@ -1987,7 +2026,7 @@ def telegram_webhook():
     cb = upd.get("callback_query")
     if isinstance(cb, dict):
         cchat = (cb.get("message") or {}).get("chat") or {}
-        if str(cchat.get("id")) == TELEGRAM_CHAT_ID and _rate_ok("tg-cmd", 20, 60):
+        if str(cchat.get("id")) == TELEGRAM_CHAT_ID and _rate_ok("tg-cmd", 20, 60) and (not str(cb.get("data") or "").startswith("x:") or _rate_ok("tg-ext", 6, 600)):
             threading.Thread(target=_tg_handle_callback, args=(cb.get("id"), str(cb.get("data") or "")), daemon=True).start()
         return jsonify({"ok": True})
     msg = upd.get("message") or {}
@@ -2008,8 +2047,8 @@ def telegram_webhook():
         elif m.group(1) == "app":
             threading.Thread(target=_tg_handle_app, daemon=True).start()
         elif m.group(1) == "extension":
-            if _rate_ok("tg-ext", 3, 600):
-                threading.Thread(target=_tg_handle_ext, daemon=True).start()
+            if _rate_ok("tg-ext", 6, 600):
+                threading.Thread(target=_tg_handle_ext_menu, daemon=True).start()
         else:
             threading.Thread(target=_tg_handle_code, args=((m.group(2) or "") if m.group(1) == "code" else "",), daemon=True).start()
     elif text and not text.startswith("/") and _ai_ready() and _rate_ok("tg-ai", 10, 60):   # ai_tg_v1
