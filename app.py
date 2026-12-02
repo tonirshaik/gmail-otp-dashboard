@@ -1569,7 +1569,37 @@ def telegram_ready():
 
 TELEGRAM_DELETE_AFTER = 120   # সেকেন্ড: পাঠানোর ২ মিনিট পর মেসেজ মুছে যাবে
 
-def _telegram_schedule_delete(message_id):
+# tg_timer_v1: মেসেজের নিচে "কত সময় পরে মুছে যাবে" লাইভ কাউন্টডাউন (~১০ সেকেন্ড পর পর এডিট)
+def _tg_countdown_run(message_id, text, markup, caption, delete_fn):
+    end = time.time() + TELEGRAM_DELETE_AFTER
+    errs = 0
+    while errs < 3:
+        left = end - time.time()
+        if left <= 0:
+            break
+        m, sc = divmod(int(math.ceil(left)), 60)
+        body = "%s\n\n\U0001f5d1 %d:%02d পরে মুছে যাবে" % (text, m, sc)
+        payload = {"chat_id": TELEGRAM_CHAT_ID, "message_id": message_id}
+        if caption:
+            method = "editMessageCaption"
+            payload["caption"] = body
+        else:
+            method = "editMessageText"
+            payload.update({"text": body, "parse_mode": "HTML", "disable_web_page_preview": True})
+        if markup:
+            payload["reply_markup"] = markup
+        try:
+            _tg_call(method, payload)
+            errs = 0
+        except Exception:
+            errs += 1
+        time.sleep(min(10.0, max(0.5, end - time.time())))
+    rest = end - time.time()
+    if rest > 0:
+        time.sleep(rest)
+    delete_fn()
+
+def _telegram_schedule_delete(message_id, text=None, markup=None, caption=False):
     def _run():
         try:
             import urllib.request
@@ -1580,7 +1610,10 @@ def _telegram_schedule_delete(message_id):
             print("[TELEGRAM] message deleted")
         except Exception as e:
             print("[TELEGRAM] delete failed: " + type(e).__name__)
-    t = threading.Timer(TELEGRAM_DELETE_AFTER, _run)
+    if text is None:
+        t = threading.Timer(TELEGRAM_DELETE_AFTER, _run)
+    else:
+        t = threading.Thread(target=_tg_countdown_run, args=(message_id, text, markup, caption, _run))
     t.daemon = True
     t.start()
 
@@ -1621,7 +1654,7 @@ def _telegram_worker(item):
             resp.close()
         print("[TELEGRAM] sent in %d ms" % int((time.time() - t0) * 1000))
         if mid:
-            _telegram_schedule_delete(mid)
+            _telegram_schedule_delete(mid, text)
     except Exception as e:
         print("[TELEGRAM] send failed: " + type(e).__name__)
 
@@ -1716,7 +1749,7 @@ def _tg_reply(text, markup=None):
         mid = (res.get("result") or {}).get("message_id")
         fn = globals().get("_telegram_schedule_delete")
         if mid and fn:
-            fn(mid)
+            fn(mid, text, markup)
     except Exception as e:
         print("[TG-CMD] reply failed: " + type(e).__name__)
 
@@ -5081,7 +5114,7 @@ def _tg_send_file(filename, data, caption, auto_delete=False):
     if auto_delete and res.get("ok") is True:
         mid = (res.get("result") or {}).get("message_id")
         if mid:
-            _telegram_schedule_delete(mid)
+            _telegram_schedule_delete(mid, caption, None, True)
     return res.get("ok") is True
 
 def _auto_backup_run():
