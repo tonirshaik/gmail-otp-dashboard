@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.102.0 - 2026-12-02 (minor)
+- feat: auto-delete telegram extension ZIP messages after 2 minutes
+
 ## v1.101.0 - 2026-12-02 (minor)
 - feat: telegram /extension menu with latest ZIPs of 2 extra extensions
 
