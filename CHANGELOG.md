@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.103.1 - 2026-12-02 (patch)
+- fix: telegram delete countdown looks like 2FA bar
+
 ## v1.103.0 - 2026-12-02 (minor)
 - feat: live delete countdown on auto-deleting telegram messages
 
