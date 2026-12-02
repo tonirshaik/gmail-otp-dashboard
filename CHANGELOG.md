@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.100.11 - 2026-12-02 (patch)
+- fix: remove THREAT BLOCKED badge from dashboard HUD background
+
 ## v1.100.10 - 2026-12-02 (patch)
 - fix: remove moving scanline from dashboard HUD background
 
