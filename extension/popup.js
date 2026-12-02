@@ -165,13 +165,42 @@ function card(title, sub, code, expired, kind) {
   return o;
 }
 function sig(d) {
-  return (d.email ? d.email.email + "|" + d.email.code : "") + "#" + (d.tfa || []).map((t) => t.id).join(",");
+  return (d.email ? d.email.email + "|" + d.email.code : "") + "#" + (d.tfa || []).map((t) => t.id).join(",") + "@" + pageHint;
 }
 function emailSub(e) {
   return e.email + " · " + (e.expired ? "মেয়াদ শেষ · " : "") + ago(e.age);
 }
 function endAt(t, t1) {
   return t1 + (t.remaining_ms != null ? t.remaining_ms : (t.remaining || 30) * 1000);
+}
+function mailBox() {
+  const c = el("div", "card");
+  const hd = el("div", "hd");
+  hd.appendChild(icon("mail"));
+  hd.appendChild(el("div", "ctitle", "কোন Gmail-এ কোড এসেছে?"));
+  c.appendChild(hd);
+  c.appendChild(el("div", "csub wrap", pageHint ? "এই Gmail-এ এই সাইটের নতুন কোড পাওয়া যায়নি। চাইলে অন্য Gmail দিয়ে দেখুন।" : "Gmail ঠিকানা লিখুন, শুধু সেটাই চেক করব।"));
+  const inp = document.createElement("input");
+  inp.type = "email";
+  inp.className = "pw";
+  inp.placeholder = "example@gmail.com";
+  inp.autocomplete = "off";
+  inp.value = pageHint || "";
+  const err = el("div", "err", "");
+  const b = el("button", "btn primary", "খুঁজুন");
+  const go = () => {
+    const v = inp.value.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { err.textContent = "সঠিক Gmail ঠিকানা লিখুন।"; return; }
+    err.textContent = "";
+    pageHint = v;
+    load(pageKind === "email" ? "refresh_email" : "refresh", b);
+  };
+  b.addEventListener("click", go);
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  c.appendChild(inp);
+  c.appendChild(err);
+  c.appendChild(b);
+  return c;
 }
 function render(d, t1) {
   box.textContent = "";
@@ -196,7 +225,8 @@ function render(d, t1) {
     box.appendChild(c.node);
     n++;
   });
-  if (!n) note("এই সাইটের জন্য কোনো কোড পাওয়া যায়নি।");
+  if (!d.email && pageKind !== "tfa") box.appendChild(mailBox());
+  else if (!n) note("এই সাইটের জন্য কোনো কোড পাওয়া যায়নি।");
 }
 function patchTfa(list, t1) {
   (list || []).forEach((t) => {
@@ -327,7 +357,7 @@ async function load(mode, btn) {
     btn.textContent = "চেক হচ্ছে…";
   }
   try {
-    const r = await chrome.runtime.sendMessage({ type: "get", host: host, mode: mode, hint: pageHint });
+    const r = await chrome.runtime.sendMessage({ type: "get", host: host, mode: pageHint ? mode : "tfa", hint: pageHint });
     const t1 = Date.now();
     if (!r || r.status === 0) { if (!quiet) note("ড্যাশবোর্ড সার্ভারে পৌঁছানো যায়নি।"); else msg = "সার্ভার পাইনি"; return; }
     if (r.status === 401) { setFoot(false); showLogin(""); return; }
