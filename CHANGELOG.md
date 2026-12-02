@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.100.10 - 2026-12-02 (patch)
+- fix: remove moving scanline from dashboard HUD background
+
 ## v1.100.9 - 2026-12-02 (patch)
 - fix: remove radar from dashboard HUD background
 
