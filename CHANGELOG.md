@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.101.0 - 2026-12-02 (minor)
+- feat: telegram /extension menu with latest ZIPs of 2 extra extensions
+
 ## v1.100.11 - 2026-12-02 (patch)
 - fix: remove THREAT BLOCKED badge from dashboard HUD background
 
