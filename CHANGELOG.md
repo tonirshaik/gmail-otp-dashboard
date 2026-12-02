@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.103.0 - 2026-12-02 (minor)
+- feat: live delete countdown on auto-deleting telegram messages
+
 ## v1.102.0 - 2026-12-02 (minor)
 - feat: auto-delete telegram extension ZIP messages after 2 minutes
 
