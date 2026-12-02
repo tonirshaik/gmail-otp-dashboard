@@ -1577,8 +1577,9 @@ def _tg_countdown_run(message_id, text, markup, caption, delete_fn):
         left = end - time.time()
         if left <= 0:
             break
-        m, sc = divmod(int(math.ceil(left)), 60)
-        body = "%s\n\n\U0001f5d1 %d:%02d পরে মুছে যাবে" % (text, m, sc)
+        secs = int(math.ceil(left))  # tg_timer_v2: 2FA-র মতো বার + সেকেন্ড
+        n = max(0, min(10, int(round(10.0 * left / TELEGRAM_DELETE_AFTER))))
+        body = "%s\n\n%s %ds" % (text, "\u25b0" * n + "\u25b1" * (10 - n), secs)
         payload = {"chat_id": TELEGRAM_CHAT_ID, "message_id": message_id}
         if caption:
             method = "editMessageCaption"
