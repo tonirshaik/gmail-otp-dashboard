@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.104.0 - 2026-12-02 (minor)
+- feat: extension asks for a Gmail when no email hint, scans only that one
+
 ## v1.103.1 - 2026-12-02 (patch)
 - fix: telegram delete countdown looks like 2FA bar
 
