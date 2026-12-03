@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.108.1 - 2026-12-03 (patch)
+- fix: /apk direct download, show error reason
+
 ## v1.108.0 - 2026-12-03 (minor)
 - feat: telegram /apk sends latest Voice-Sender APK
 
