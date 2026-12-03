@@ -2053,6 +2053,15 @@ def _tg_handle_apk():
                     t0 = str(j1.get("name") or j1.get("tag_name") or "")
                 except Exception:
                     t0 = ""
+                if not t0:
+                    try:
+                        with urllib.request.urlopen(urllib.request.Request("https://github.com/%s/%s/releases.atom" % APK_REPO, headers={"User-Agent": "otp-dashboard"}), timeout=8) as r2:
+                            x2 = r2.read(200000).decode("utf-8", "ignore")
+                        m2 = re.search(r"<entry>.*?<title>(.*?)</title>", x2, re.S)
+                        t0 = html_lib.unescape(m2.group(1)).strip()[:40] if m2 else ""
+                    except Exception as e2:
+                        print("[TG-APK] atom failed: " + type(e2).__name__)
+                        t0 = ""
                 cap0 = ("Voice Sender - latest APK (%s)" % t0) if t0 else "Voice Sender - latest APK"
                 if _tg_send_file("VoiceSender.apk", data0, cap0, auto_delete=True):
                     return
