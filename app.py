@@ -2207,7 +2207,7 @@ def _tg_handle_service_code(service):
         slug = re.sub(r"[^a-z0-9]", "", service.lower())
         now = time.time()
         best = None
-        slugs = {"facebook", "meta"} if slug in ("facebook", "meta") else {slug}
+        slugs = {"facebook", "meta"} if slug in ("facebook", "meta") else ({"twitter", "x"} if slug in ("twitter", "x") else {slug})  # SVC_ALIAS_V1
         addrs = _service_gmails(slug)
         if not addrs:
             _tg_reply("এই সার্ভিসের জন্য Gmail ঠিক করা নেই: " + html_lib.escape(service))
@@ -2219,7 +2219,7 @@ def _tg_handle_service_code(service):
             if it.get("kind") != "code" or not it.get("code") or it.get("auth_fail"):
                 continue
             s = re.sub(r"[^a-z0-9]", "", str(it.get("service") or it.get("sender") or "").lower())
-            if len(s) < 3 or not slug or not any(x in s or s in x for x in slugs):
+            if not slug or not s or not any((s == x) or (len(s) >= 3 and (x in s or s in x)) for x in slugs):
                 continue
             if best is None or it["timestamp"] > best["timestamp"]:
                 best = it
