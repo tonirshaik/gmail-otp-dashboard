@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.108.3 - 2026-12-03 (patch)
+- fix: build number from releases feed
+
 ## v1.108.2 - 2026-12-03 (patch)
 - fix: show build number in /apk caption
 
