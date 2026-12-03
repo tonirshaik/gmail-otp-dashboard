@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.108.0 - 2026-12-03 (minor)
+- feat: telegram /apk sends latest Voice-Sender APK
+
 ## v1.107.2 - 2026-12-03 (patch)
 - fix: extension matches service names by word so X (Twitter) matches x.com
 
