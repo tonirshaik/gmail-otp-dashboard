@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.106.0 - 2026-12-03 (minor)
+- feat: treat Meta as Facebook for service code lookup
+
 ## v1.105.1 - 2026-12-03 (patch)
 - fix: telegram service code never scans all Gmail accounts when service is not mapped
 
