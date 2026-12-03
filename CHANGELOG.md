@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.105.1 - 2026-12-03 (patch)
+- fix: telegram service code never scans all Gmail accounts when service is not mapped
+
 ## v1.105.0 - 2026-12-03 (minor)
 - feat: telegram service code scans only the Gmail accounts mapped to that service
 
