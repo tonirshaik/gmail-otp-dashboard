@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.107.0 - 2026-12-03 (minor)
+- feat: service-wise Gmail mapping for telegram codes, live watch only mapped Gmail
+
 ## v1.106.0 - 2026-12-03 (minor)
 - feat: treat Meta as Facebook for service code lookup
 
