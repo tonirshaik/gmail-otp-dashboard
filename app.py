@@ -2182,12 +2182,12 @@ def _tg_handle_service_code(service):
         now = time.time()
         best = None
         addrs = _service_gmails(slug)
-        if addrs:
-            pool = []
-            for a in addrs:
-                pool.extend(_ext_items_for(a, True))
-        else:
-            pool = _ext_items(True)
+        if not addrs:
+            _tg_reply("এই সার্ভিসের জন্য Gmail ঠিক করা নেই: " + html_lib.escape(service))
+            return
+        pool = []
+        for a in addrs:
+            pool.extend(_ext_items_for(a, True))
         for it in pool:
             if it.get("kind") != "code" or not it.get("code") or it.get("auth_fail"):
                 continue
