@@ -2033,6 +2033,46 @@ def _tg_handle_ext_pick(key):
         print("[TG-EXT] pick error: " + type(e).__name__)
         _tg_reply("Could not download %s from GitHub. Try again." % html_lib.escape(title))
 
+# tg_apk_v1: /apk -> Voice-Sender repo-r shesh release-er APK Telegram-e pathay
+APK_REPO = ("tonirshaik", "Voice-Sender")
+APK_MAX = 45 * 1024 * 1024
+
+def _tg_handle_apk():
+    try:
+        import urllib.request
+        import urllib.error
+        api = "https://api.github.com/repos/%s/%s/releases/latest" % APK_REPO
+        hdr = {"User-Agent": "otp-dashboard", "Accept": "application/vnd.github+json"}
+        try:
+            with urllib.request.urlopen(urllib.request.Request(api, headers=hdr), timeout=15) as r:
+                rel = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as he:
+            if he.code == 404:
+                _tg_reply("GitHub-এ এখনো কোনো Release নেই। Voice-Sender-এর Actions-এ বিল্ড সবুজ হয়েছে কিনা দেখুন।")
+                return
+            raise
+        assets = [a for a in rel.get("assets", []) if str(a.get("name", "")).lower().endswith(".apk")]
+        if not assets:
+            _tg_reply("সর্বশেষ Release-এ কোনো .apk ফাইল নেই।")
+            return
+        a = assets[0]
+        if int(a.get("size") or 0) > APK_MAX:
+            _tg_reply("APK টেলিগ্রামের জন্য অনেক বড় (৪৫ MB-র বেশি)।")
+            return
+        req = urllib.request.Request(a["browser_download_url"], headers={"User-Agent": "otp-dashboard"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = r.read(APK_MAX + 1)
+        if len(data) > APK_MAX:
+            _tg_reply("APK টেলিগ্রামের জন্য অনেক বড় (৪৫ MB-র বেশি)।")
+            return
+        fname = re.sub(r"[^A-Za-z0-9._-]", "_", str(a.get("name") or "voice-sender.apk"))[:80]
+        title = str(rel.get("name") or rel.get("tag_name") or "")
+        if not _tg_send_file(fname, data, ("Voice Sender - latest APK (%s)" % title).strip(), auto_delete=True):
+            _tg_reply("ফাইল পাঠানো গেল না। আবার চেষ্টা করুন।")
+    except Exception as e:
+        print("[TG-APK] error: " + type(e).__name__)
+        _tg_reply("GitHub থেকে APK আনা গেল না। আবার চেষ্টা করুন।")
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -2071,7 +2111,7 @@ def telegram_webhook():
     if not _rate_ok("tg-cmd", 20, 60):
         return jsonify({"ok": True})
     text = str(msg.get("text") or "").strip()
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -2081,6 +2121,9 @@ def telegram_webhook():
             threading.Thread(target=_tg_handle_lock, daemon=True).start()
         elif m.group(1) == "app":
             threading.Thread(target=_tg_handle_app, daemon=True).start()
+        elif m.group(1) == "apk":
+            if _rate_ok("tg-apk", 6, 600):
+                threading.Thread(target=_tg_handle_apk, daemon=True).start()
         elif m.group(1) == "extension":
             if _rate_ok("tg-ext", 6, 600):
                 threading.Thread(target=_tg_handle_ext_menu, daemon=True).start()
@@ -2272,6 +2315,7 @@ def _tg_register_webhook():
                     {"command": "devices", "description": "\U0001f5a5 Logged-in devices / sign out"},
                     {"command": "lock", "description": "\U0001f512 Sign out all devices now"},
                     {"command": "app", "description": "\U0001f4f1 Open dashboard in Telegram"},
+                    {"command": "apk", "description": "Voice Sender APK (latest)"},
                     {"command": "extension", "description": "\U0001f9e9 Extension ZIP file"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
