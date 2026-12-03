@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.105.0 - 2026-12-03 (minor)
+- feat: telegram service code scans only the Gmail accounts mapped to that service
+
 ## v1.104.0 - 2026-12-02 (minor)
 - feat: extension asks for a Gmail when no email hint, scans only that one
 
