@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.107.1 - 2026-12-03 (patch)
+- fix: match short sender name X for twitter code lookup
+
 ## v1.107.0 - 2026-12-03 (minor)
 - feat: service-wise Gmail mapping for telegram codes, live watch only mapped Gmail
 
