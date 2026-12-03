@@ -2149,12 +2149,46 @@ def _kw_parse(text):
         break
     return ("2fa" if is_2fa else "code"), service, em
 
+# service_gmail_v1: কোন সার্ভিসের কোড কোন Gmail-এ আসে (তালিকায় থাকলে শুধু ওই Gmail স্ক্যান হবে)
+SERVICE_GMAILS = {
+    "facebook": ["tonirshaik@gmail.com", "tonirhub@gmail.com", "tonirshaik6@gmail.com"],
+    "google": ["tonirshaik@gmail.com"],
+    "github": ["tonirshaik@gmail.com"],
+    "telegram": ["tonirshaik@gmail.com"],
+    "instagram": ["tonirshaik@gmail.com"],
+    "whatsapp": ["tonirshaik@gmail.com"],
+    "microsoft": ["tonirshaik@gmail.com"],
+    "amazon": ["tonirshaik@gmail.com"],
+    "tiktok": ["tonirshaik@gmail.com"],
+    "youtube": ["tonirshaik@gmail.com"],
+    "paypal": ["tonirshaik@gmail.com"],
+    "linkedin": ["tonirshaik@gmail.com"],
+    "openai": ["tonirshaik@gmail.com"],
+    "bkash": ["tonirshaik@gmail.com"],
+    "nagad": ["tonirshaik@gmail.com"],
+}
+
+def _service_gmails(slug):
+    if len(slug) < 3:
+        return None
+    for k, v in SERVICE_GMAILS.items():
+        if slug == k or slug in k or k in slug:
+            return v
+    return None
+
 def _tg_handle_service_code(service):
     try:
         slug = re.sub(r"[^a-z0-9]", "", service.lower())
         now = time.time()
         best = None
-        for it in _ext_items(True):
+        addrs = _service_gmails(slug)
+        if addrs:
+            pool = []
+            for a in addrs:
+                pool.extend(_ext_items_for(a, True))
+        else:
+            pool = _ext_items(True)
+        for it in pool:
             if it.get("kind") != "code" or not it.get("code") or it.get("auth_fail"):
                 continue
             s = re.sub(r"[^a-z0-9]", "", str(it.get("service") or it.get("sender") or "").lower())
