@@ -2152,6 +2152,7 @@ def _kw_parse(text):
 # service_gmail_v1: কোন সার্ভিসের কোড কোন Gmail-এ আসে (তালিকায় থাকলে শুধু ওই Gmail স্ক্যান হবে)
 SERVICE_GMAILS = {
     "facebook": ["tonirshaik@gmail.com", "tonirhub@gmail.com", "tonirshaik6@gmail.com"],
+    "meta": ["tonirshaik@gmail.com", "tonirhub@gmail.com", "tonirshaik6@gmail.com"],
     "google": ["tonirshaik@gmail.com"],
     "github": ["tonirshaik@gmail.com"],
     "telegram": ["tonirshaik@gmail.com"],
@@ -2181,6 +2182,7 @@ def _tg_handle_service_code(service):
         slug = re.sub(r"[^a-z0-9]", "", service.lower())
         now = time.time()
         best = None
+        slugs = {"facebook", "meta"} if slug in ("facebook", "meta") else {slug}
         addrs = _service_gmails(slug)
         if not addrs:
             _tg_reply("এই সার্ভিসের জন্য Gmail ঠিক করা নেই: " + html_lib.escape(service))
@@ -2192,7 +2194,7 @@ def _tg_handle_service_code(service):
             if it.get("kind") != "code" or not it.get("code") or it.get("auth_fail"):
                 continue
             s = re.sub(r"[^a-z0-9]", "", str(it.get("service") or it.get("sender") or "").lower())
-            if len(s) < 3 or not slug or not (slug in s or s in slug):
+            if len(s) < 3 or not slug or not any(x in s or s in x for x in slugs):
                 continue
             if best is None or it["timestamp"] > best["timestamp"]:
                 best = it
