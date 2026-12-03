@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.107.2 - 2026-12-03 (patch)
+- fix: extension matches service names by word so X (Twitter) matches x.com
+
 ## v1.107.1 - 2026-12-03 (patch)
 - fix: match short sender name X for twitter code lookup
 
