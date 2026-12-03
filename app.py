@@ -2041,6 +2041,15 @@ def _tg_handle_apk():
     try:
         import urllib.request
         import urllib.error
+        try:
+            durl = "https://github.com/%s/%s/releases/latest/download/VoiceSender.apk" % APK_REPO
+            with urllib.request.urlopen(urllib.request.Request(durl, headers={"User-Agent": "otp-dashboard"}), timeout=60) as r0:
+                data0 = r0.read(APK_MAX + 1)
+            if 0 < len(data0) <= APK_MAX and data0[:2] == b"PK":
+                if _tg_send_file("VoiceSender.apk", data0, "Voice Sender - latest APK", auto_delete=True):
+                    return
+        except Exception as e0:
+            print("[TG-APK] direct failed: " + type(e0).__name__)
         api = "https://api.github.com/repos/%s/%s/releases/latest" % APK_REPO
         hdr = {"User-Agent": "otp-dashboard", "Accept": "application/vnd.github+json"}
         try:
@@ -2071,7 +2080,7 @@ def _tg_handle_apk():
             _tg_reply("ফাইল পাঠানো গেল না। আবার চেষ্টা করুন।")
     except Exception as e:
         print("[TG-APK] error: " + type(e).__name__)
-        _tg_reply("GitHub থেকে APK আনা গেল না। আবার চেষ্টা করুন।")
+        _tg_reply("GitHub থেকে APK আনা গেল না (%s)। আবার চেষ্টা করুন।" % html_lib.escape(type(e).__name__ + ((" " + str(getattr(e, "code", ""))) if getattr(e, "code", None) else "")))
 
 def _tg_handle_callback(cb_id, data):
     try:
