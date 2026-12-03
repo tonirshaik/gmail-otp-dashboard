@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.108.2 - 2026-12-03 (patch)
+- fix: show build number in /apk caption
+
 ## v1.108.1 - 2026-12-03 (patch)
 - fix: /apk direct download, show error reason
 
