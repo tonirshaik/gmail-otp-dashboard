@@ -1318,7 +1318,8 @@ def _push_supervisor():
         try:
             # shudhu pin kora account gulo watch hobe -- shob Gmail-e ekshathe connection khola hobe na
             # shob Gmail-e nojor rakha hobe (shudhu pin kora na)
-            accs = {x["email"]: x for x in load_accounts()}
+            _want = {str(x).lower() for v in SERVICE_GMAILS.values() for x in v}
+            accs = {x["email"]: x for x in load_accounts() if str(x["email"]).lower() in _want}
             if not _watchers:
                 print("[PUSH] accounts found: %d" % len(accs))
             for email, w in list(_watchers.items()):
@@ -2150,32 +2151,56 @@ def _kw_parse(text):
     return ("2fa" if is_2fa else "code"), service, em
 
 # service_gmail_v1: কোন সার্ভিসের কোড কোন Gmail-এ আসে (তালিকায় থাকলে শুধু ওই Gmail স্ক্যান হবে)
+# SERVICE_GMAILS_V2: প্রতিটা সার্ভিসের কোড কোন কোন Gmail-এ আসে (তালিকার বাইরে হলে কোনো Gmail স্ক্যান হবে না)
+_FB3 = ["tonirshaik@gmail.com", "tonirhub@gmail.com", "tonirshaik6@gmail.com"]
+_ONE = ["tonirshaik@gmail.com"]
 SERVICE_GMAILS = {
-    "facebook": ["tonirshaik@gmail.com", "tonirhub@gmail.com", "tonirshaik6@gmail.com"],
-    "meta": ["tonirshaik@gmail.com", "tonirhub@gmail.com", "tonirshaik6@gmail.com"],
-    "google": ["tonirshaik@gmail.com"],
-    "github": ["tonirshaik@gmail.com"],
-    "telegram": ["tonirshaik@gmail.com"],
-    "instagram": ["tonirshaik@gmail.com"],
-    "whatsapp": ["tonirshaik@gmail.com"],
-    "microsoft": ["tonirshaik@gmail.com"],
-    "amazon": ["tonirshaik@gmail.com"],
-    "tiktok": ["tonirshaik@gmail.com"],
-    "youtube": ["tonirshaik@gmail.com"],
-    "paypal": ["tonirshaik@gmail.com"],
-    "linkedin": ["tonirshaik@gmail.com"],
-    "openai": ["tonirshaik@gmail.com"],
-    "bkash": ["tonirshaik@gmail.com"],
-    "nagad": ["tonirshaik@gmail.com"],
+    "facebook": _FB3,
+    "meta": _FB3,
+    "instagram": _FB3,
+    "google": _ONE,
+    "github": _ONE,
+    "telegram": _ONE,
+    "whatsapp": _ONE,
+    "microsoft": _ONE,
+    "amazon": _ONE,
+    "tiktok": _ONE,
+    "youtube": _ONE,
+    "paypal": _ONE,
+    "linkedin": _ONE,
+    "openai": _ONE,
+    "bkash": _ONE,
+    "nagad": _ONE,
+    "binance": _ONE,
+    "cloudflare": _ONE,
+    "mega": _ONE,
+    "mongodb": _ONE,
+    "redotpay": _ONE,
+    "render": _ONE,
+    "rizon": _ONE,
+    "twitter": _ONE,
 }
 
 def _service_gmails(slug):
     if len(slug) < 3:
         return None
+    out = []
+    try:
+        if _svc_ready() and accounts_collection is not None:
+            known = {str(a.get("email", "")).lower() for a in accounts_collection.find({}, {"_id": 0, "email": 1})}
+            for d in svc_collection.find({}, {"_id": 0, "name": 1, "label": 1}):
+                n = re.sub(r"[^a-z0-9]", "", str(d.get("name", "")).lower())
+                lab = str(d.get("label", "")).strip().lower()
+                if len(n) >= 3 and (slug == n or slug in n or n in slug) and lab in known and lab not in out:
+                    out.append(lab)
+    except Exception as e:
+        print("[SVC-GMAIL] " + type(e).__name__)
     for k, v in SERVICE_GMAILS.items():
         if slug == k or slug in k or k in slug:
-            return v
-    return None
+            for a in v:
+                if a.lower() not in out:
+                    out.append(a.lower())
+    return out or None
 
 def _tg_handle_service_code(service):
     try:
