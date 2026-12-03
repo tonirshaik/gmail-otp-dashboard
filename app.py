@@ -2046,7 +2046,15 @@ def _tg_handle_apk():
             with urllib.request.urlopen(urllib.request.Request(durl, headers={"User-Agent": "otp-dashboard"}), timeout=60) as r0:
                 data0 = r0.read(APK_MAX + 1)
             if 0 < len(data0) <= APK_MAX and data0[:2] == b"PK":
-                if _tg_send_file("VoiceSender.apk", data0, "Voice Sender - latest APK", auto_delete=True):
+                t0 = ""
+                try:
+                    with urllib.request.urlopen(urllib.request.Request("https://api.github.com/repos/%s/%s/releases/latest" % APK_REPO, headers={"User-Agent": "otp-dashboard", "Accept": "application/vnd.github+json"}), timeout=5) as r1:
+                        j1 = json.loads(r1.read().decode("utf-8"))
+                    t0 = str(j1.get("name") or j1.get("tag_name") or "")
+                except Exception:
+                    t0 = ""
+                cap0 = ("Voice Sender - latest APK (%s)" % t0) if t0 else "Voice Sender - latest APK"
+                if _tg_send_file("VoiceSender.apk", data0, cap0, auto_delete=True):
                     return
         except Exception as e0:
             print("[TG-APK] direct failed: " + type(e0).__name__)
