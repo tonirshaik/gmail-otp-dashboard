@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.115.0 - 2026-12-04 (minor)
+- feat: telegram /upload asks names per photo
+
 ## v1.114.0 - 2026-12-04 (minor)
 - feat: telegram /upload guided gallery upload
 
