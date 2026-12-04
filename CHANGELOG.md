@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.109.1 - 2026-12-04 (patch)
+- fix: telegram messages auto-delete after 30s
+
 ## v1.109.0 - 2026-12-04 (minor)
 - feat: telegram /card and /addcard (encrypted cards)
 
