@@ -2207,6 +2207,51 @@ def _tg_handle_doc_menu():
     except Exception as e:
         print("[TG-DOC] menu error: " + type(e).__name__)
 
+def _tg_doc_ext(data):
+    if data[:4] == b"%PDF":
+        return "pdf"
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if data[:4] == b"\x89PNG":
+        return "png"
+    if data[:4] == b"PK\x03\x04":
+        return "zip"
+    return ""
+
+def _tg_doc_send_all(label, cat, link):
+    """Drive ফোল্ডার/ফাইল লিংক থেকে ফাইল নামিয়ে টেলিগ্রামে পাঠায়। অন্তত ১টা গেলে True।"""
+    files = []
+    m = re.search(r"/folders/([\w-]{10,})", link)
+    if m:
+        page = _tg_doc_http("https://drive.google.com/embeddedfolderview?id=" + m.group(1)).decode("utf-8", "ignore")
+        ids = re.findall(r'id="entry-([\w-]{10,})"', page)
+        titles = re.findall(r'flip-entry-title">([^<]*)<', page)
+        for i, fid in enumerate(ids[:8]):
+            files.append((fid, html_lib.unescape(titles[i]) if i < len(titles) else ""))
+    else:
+        m2 = re.search(r"/file/d/([\w-]{10,})", link) or re.search(r"[?&]id=([\w-]{10,})", link)
+        if m2:
+            files.append((m2.group(1), ""))
+    sent = 0
+    for fid, title in files:
+        try:
+            data = _tg_doc_http("https://drive.usercontent.google.com/download?id=%s&export=download&confirm=t" % fid)
+        except Exception as e:
+            print("[TG-DOC] file download failed: " + type(e).__name__)
+            continue
+        if not data or len(data) > DOCS_MAX or data[:1] == b"<":
+            continue
+        ext = _tg_doc_ext(data)
+        name = re.sub(r"[^A-Za-z0-9.\- ]", "_", title).strip()[:60] or cat
+        if ext and not name.lower().endswith("." + ext):
+            name += "." + ext
+        try:
+            if _tg_send_file(name, data, "\U0001f4c4 " + label, auto_delete=True):
+                sent += 1
+        except Exception as e:
+            print("[TG-DOC] send failed: " + type(e).__name__)
+    return sent > 0
+
 def _tg_handle_doc_show(cat):
     try:
         label = dict(_DOC_CATS).get(cat)
@@ -2225,20 +2270,10 @@ def _tg_handle_doc_show(cat):
         if not isinstance(link, str) or not link.startswith("https://"):
             _tg_reply("%s: link not found." % html_lib.escape(label))
             return
-        sent = False
         try:
-            data = _tg_doc_http(link)
-            ext = None
-            if len(data) <= DOCS_MAX:
-                if data[:4] == b"%PDF":
-                    ext = "pdf"
-                elif data[:3] == b"\xff\xd8\xff":
-                    ext = "jpg"
-                elif data[:4] == b"\x89PNG":
-                    ext = "png"
-            if ext:
-                sent = _tg_send_file("%s.%s" % (cat, ext), data, "\U0001f4c4 " + label, auto_delete=True)
+            sent = _tg_doc_send_all(label, cat, link)
         except Exception as e2:
+            sent = False
             print("[TG-DOC] download failed: " + type(e2).__name__)
         if not sent:
             _tg_reply("\U0001f4c4 <b>%s</b>\n%s" % (html_lib.escape(label), html_lib.escape(link)))
