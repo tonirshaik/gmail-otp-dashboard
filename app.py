@@ -1595,7 +1595,12 @@ def _tg_countdown_run(message_id, text, markup, caption, delete_fn):
             errs = 0
         except Exception:
             errs += 1
-        time.sleep(min(10.0, max(0.5, end - time.time())))
+        # tg_dot3_v1: প্রতি ৩ সেকেন্ডে ১টা ডট কাটে
+        left2 = end - time.time()
+        wait = left2 - 3.0 * (math.ceil(left2 / 3.0) - 1)
+        if wait < 0.3:
+            wait += 3.0
+        time.sleep(min(wait, max(0.3, left2)))
     rest = end - time.time()
     if rest > 0:
         time.sleep(rest)
