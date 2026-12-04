@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.109.2 - 2026-12-04 (patch)
+- fix: telegram countdown removes one dot every 3s
+
 ## v1.109.1 - 2026-12-04 (patch)
 - fix: telegram messages auto-delete after 30s
 
