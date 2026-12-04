@@ -2172,6 +2172,86 @@ def _tg_handle_card_show(cid):
     except Exception as e:
         print("[TG-CARD] show error: " + type(e).__name__)
 
+# tg_doc_v1: /doc -> ডকুমেন্টের বাটন, চাপলে ফাইল আসে (৩০ সেকেন্ড পর মুছে যায়)। পাসওয়ার্ড Render Environment-এ।
+DOCS_API = "https://tonir-vault-api.tonirshaik.workers.dev"
+DOCS_MAX = 45 * 1024 * 1024
+_DOC_CATS = [("cv", "CV"), ("diploma", "Diploma"), ("school", "School"),
+             ("citizen", "Citizen"), ("passport", "Passport"), ("nid", "ID Card")]
+
+def _tg_docs_pw(cat):
+    try:
+        raw = os.environ.get("DOCS_PASSWORDS", "").strip()
+        if raw:
+            d = json.loads(raw)
+            if isinstance(d, dict) and d.get(cat):
+                return str(d[cat])
+    except Exception:
+        pass
+    return os.environ.get("DOCS_PASSWORD", "").strip()
+
+def _tg_doc_http(url, payload=None):
+    import urllib.request
+    headers = {"User-Agent": "Mozilla/5.0 (otp-dashboard)"}
+    body = None
+    if payload is not None:
+        body = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=body, headers=headers)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read(DOCS_MAX + 1)
+
+def _tg_handle_doc_menu():
+    try:
+        rows = [[{"text": ("\U0001f4c4 " + label)[:40], "callback_data": "o:" + cat}] for cat, label in _DOC_CATS]
+        _tg_reply("কোন ডকুমেন্ট চান?", {"inline_keyboard": rows})
+    except Exception as e:
+        print("[TG-DOC] menu error: " + type(e).__name__)
+
+def _tg_handle_doc_show(cat):
+    try:
+        label = dict(_DOC_CATS).get(cat)
+        if not label:
+            return
+        pw = _tg_docs_pw(cat)
+        if not pw:
+            _tg_reply("Document password is not set on the server (DOCS_PASSWORDS).")
+            return
+        from urllib.parse import quote
+        tok = json.loads(_tg_doc_http(DOCS_API + "/login", {"category": cat, "password": pw}).decode("utf-8")).get("token")
+        if not tok:
+            _tg_reply("Could not open %s." % html_lib.escape(label))
+            return
+        link = json.loads(_tg_doc_http(DOCS_API + "/document?category=" + quote(cat) + "&token=" + quote(str(tok))).decode("utf-8")).get("link")
+        if not isinstance(link, str) or not link.startswith("https://"):
+            _tg_reply("%s: link not found." % html_lib.escape(label))
+            return
+        sent = False
+        try:
+            data = _tg_doc_http(link)
+            ext = None
+            if len(data) <= DOCS_MAX:
+                if data[:4] == b"%PDF":
+                    ext = "pdf"
+                elif data[:3] == b"\xff\xd8\xff":
+                    ext = "jpg"
+                elif data[:4] == b"\x89PNG":
+                    ext = "png"
+            if ext:
+                sent = _tg_send_file("%s.%s" % (cat, ext), data, "\U0001f4c4 " + label, auto_delete=True)
+        except Exception as e2:
+            print("[TG-DOC] download failed: " + type(e2).__name__)
+        if not sent:
+            _tg_reply("\U0001f4c4 <b>%s</b>\n%s" % (html_lib.escape(label), html_lib.escape(link)))
+    except Exception as e:
+        code = getattr(e, "code", None)
+        print("[TG-DOC] show error: " + type(e).__name__ + (" " + str(code) if code else ""))
+        if code == 401:
+            _tg_reply("Wrong document password in the server setting.")
+        elif code == 429:
+            _tg_reply("Too many tries. Wait a moment.")
+        else:
+            _tg_reply("Could not get the document. Try again.")
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -2190,6 +2270,8 @@ def _tg_handle_callback(cb_id, data):
         _tg_handle_ext_pick(data[2:])
     elif data.startswith("k:"):
         _tg_handle_card_show(data[2:])
+    elif data.startswith("o:"):
+        _tg_handle_doc_show(data[2:])
 
 @app.route('/api/telegram/webhook', methods=['POST'])
 def telegram_webhook():
@@ -2212,7 +2294,7 @@ def telegram_webhook():
     if not _rate_ok("tg-cmd", 20, 60):
         return jsonify({"ok": True})
     text = str(msg.get("text") or "").strip()
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -2224,6 +2306,9 @@ def telegram_webhook():
             threading.Thread(target=_tg_handle_app, daemon=True).start()
         elif m.group(1) == "card":
             threading.Thread(target=_tg_handle_card_menu, daemon=True).start()
+        elif m.group(1) == "doc":
+            if _rate_ok("tg-doc", 10, 600):
+                threading.Thread(target=_tg_handle_doc_menu, daemon=True).start()
         elif m.group(1) == "addcard":
             threading.Thread(target=_tg_handle_card_add, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
         elif m.group(1) == "apk":
@@ -2422,6 +2507,7 @@ def _tg_register_webhook():
                     {"command": "app", "description": "\U0001f4f1 Open dashboard in Telegram"},
                     {"command": "apk", "description": "Voice Sender APK (latest)"},
                     {"command": "card", "description": "\U0001f4b3 My cards"},
+                    {"command": "doc", "description": "\U0001f4c4 My documents"},
                     {"command": "extension", "description": "\U0001f9e9 Extension ZIP file"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
