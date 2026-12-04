@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.113.0 - 2026-12-04 (minor)
+- feat: telegram photo upload to gallery
+
 ## v1.112.0 - 2026-12-04 (minor)
 - feat: telegram /repo sends repo ZIP
 
