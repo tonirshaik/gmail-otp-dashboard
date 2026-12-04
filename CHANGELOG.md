@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.114.0 - 2026-12-04 (minor)
+- feat: telegram /upload guided gallery upload
+
 ## v1.113.0 - 2026-12-04 (minor)
 - feat: telegram photo upload to gallery
 
