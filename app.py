@@ -2395,6 +2395,184 @@ def _tg_handle_photo(msg):
         print("[TG-PHOTO] error: " + type(e).__name__)
         _tg_reply("\u274c Could not upload the photo. Try again.")
 
+# tg_upload_v1: /upload -> ছবি জমা -> Done -> নাম -> আপলোড (গ্যালারি)। অবস্থা ডাটাবেসে থাকে, ১০ মিনিটে শেষ।
+UPL_ID = "upl_session"
+UPL_TTL = 600
+UPL_MAX = 20
+
+def _upl_get():
+    if prefs_collection is None:
+        return None
+    d = prefs_collection.find_one({"_id": UPL_ID})
+    if d and time.time() - float(d.get("at") or 0) < UPL_TTL:
+        return d
+    return None
+
+def _upl_view(step, n):
+    if step == "photos":
+        text = ("\U0001f4e4 ছবি পাঠান (একসাথে অনেকগুলো পাঠানো যায়; File হিসেবে পাঠালে মান ভালো থাকে)।\n\n"
+                "জমেছে: %d টা ছবি\nপাঠানো শেষ হলে \u2705 Done চাপুন।" % n)
+        kb = [[{"text": "\u2705 Done", "callback_data": "u:done"}, {"text": "\u274c Cancel", "callback_data": "u:cancel"}]]
+    else:
+        text = ("জমেছে: %d টা ছবি।\n\nএখন নাম লিখে পাঠান, কমা দিয়ে আলাদা করে (যেমন: Tonir, Rahim)। সব ছবিতে এই নাম বসবে।\n"
+                "নাম ছাড়া চাইলে Skip চাপুন।" % n)
+        kb = [[{"text": "\u23ed Skip", "callback_data": "u:skip"}, {"text": "\u274c Cancel", "callback_data": "u:cancel"}]]
+    return text, {"inline_keyboard": kb}
+
+def _upl_edit(mid, text, markup):
+    try:
+        _tg_call("editMessageText", {"chat_id": TELEGRAM_CHAT_ID, "message_id": mid, "text": text, "reply_markup": markup})
+    except Exception:
+        pass
+
+def _tg_upload_start():
+    try:
+        if prefs_collection is None:
+            _tg_reply("Database not connected.")
+            return
+        if not os.environ.get("GALLERY_PASSWORD", "").strip():
+            _tg_reply("Gallery password is not set on the server (GALLERY_PASSWORD).")
+            return
+        text, markup = _upl_view("photos", 0)
+        res = _tg_call("sendMessage", {"chat_id": TELEGRAM_CHAT_ID, "text": text, "reply_markup": markup})
+        mid = (res.get("result") or {}).get("message_id")
+        prefs_collection.update_one({"_id": UPL_ID}, {"$set": {"step": "photos", "files": [], "mid": mid, "at": time.time()}}, upsert=True)
+    except Exception as e:
+        print("[TG-UPLOAD] start error: " + type(e).__name__)
+
+def _tg_photo_router(msg):
+    try:
+        d = _upl_get()
+        if not d or d.get("step") != "photos":
+            _tg_reply("ছবি আপলোড করতে আগে /upload দিন।")
+            return
+        if msg.get("photo"):
+            ph = msg["photo"][-1]
+            entry = {"fid": ph.get("file_id"), "size": int(ph.get("file_size") or 0), "mime": "image/jpeg",
+                     "name": "tg-%d.jpg" % int(time.time() * 1000)}
+        else:
+            doc = msg.get("document") or {}
+            entry = {"fid": doc.get("file_id"), "size": int(doc.get("file_size") or 0),
+                     "mime": str(doc.get("mime_type") or "image/jpeg"),
+                     "name": re.sub(r"[^A-Za-z0-9._-]", "_", str(doc.get("file_name") or ""))[:80] or ("tg-%d.jpg" % int(time.time() * 1000))}
+        if not entry["fid"]:
+            return
+        if entry["size"] > TG_PHOTO_MAX:
+            _tg_reply("Photo is too big (max 20 MB).")
+            return
+        r = prefs_collection.update_one(
+            {"_id": UPL_ID, "step": "photos", "files.%d" % (UPL_MAX - 1): {"$exists": False}},
+            {"$push": {"files": entry}, "$set": {"at": time.time()}})
+        if r.matched_count == 0:
+            _tg_reply("সর্বোচ্চ %d টা ছবি একসাথে। Done চাপুন।" % UPL_MAX)
+            return
+        d2 = _upl_get()
+        if d2 and d2.get("mid"):
+            text, markup = _upl_view("photos", len(d2.get("files") or []))
+            _upl_edit(d2["mid"], text, markup)
+    except Exception as e:
+        print("[TG-UPLOAD] photo error: " + type(e).__name__)
+
+def _tg_gallery_send(f, names):
+    import urllib.request
+    pw = os.environ.get("GALLERY_PASSWORD", "").strip()
+    if not pw:
+        return False, "password not set"
+    info = _tg_call("getFile", {"file_id": f.get("fid")})
+    fpath = (info.get("result") or {}).get("file_path")
+    if not fpath:
+        return False, "file not readable"
+    furl = "https://api.telegram.org/file/bot" + TELEGRAM_BOT_TOKEN + "/" + fpath
+    with urllib.request.urlopen(urllib.request.Request(furl, headers={"User-Agent": "otp-dashboard"}), timeout=60) as r:
+        data = r.read(TG_PHOTO_MAX + 1)
+    if not data or len(data) > TG_PHOTO_MAX:
+        return False, "file too big"
+    mime = f.get("mime") or "image/jpeg"
+    cat = "group" if len(names) >= 3 else ("dual" if len(names) == 2 else "single")
+    payload = {"password": pw, "image": "data:%s;base64,%s" % (mime, base64.b64encode(data).decode("ascii")),
+               "mimeType": mime, "filename": f.get("name") or "tg.jpg", "caption": ", ".join(names), "cat": cat}
+    req = urllib.request.Request(GALLERY_API, data=json.dumps(payload).encode("utf-8"),
+                                 headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0 (otp-dashboard)"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        res = json.loads(r.read().decode("utf-8"))
+    if isinstance(res, dict) and res.get("success"):
+        return True, ""
+    return False, (str(res.get("error") or "unknown error") if isinstance(res, dict) else "unknown error")[:150]
+
+def _tg_upload_finish(names):
+    try:
+        d = prefs_collection.find_one_and_delete({"_id": UPL_ID, "step": "names"})
+        if not d:
+            return
+        mid = d.get("mid")
+        files = d.get("files") or []
+        if mid:
+            _upl_edit(mid, "\u23f3 আপলোড হচ্ছে... (%d টা ছবি)" % len(files), {"inline_keyboard": []})
+        ok, bad, last_err = 0, 0, ""
+        for f in files:
+            try:
+                good, err = _tg_gallery_send(f, names)
+            except Exception as e:
+                good, err = False, type(e).__name__
+            if good:
+                ok += 1
+            else:
+                bad += 1
+                last_err = err
+        if mid:
+            try:
+                _tg_call("deleteMessage", {"chat_id": TELEGRAM_CHAT_ID, "message_id": mid})
+            except Exception:
+                pass
+        cat = "Group" if len(names) >= 3 else ("Dual" if len(names) == 2 else "Single")
+        nm = (": " + html_lib.escape(", ".join(names))) if names else ""
+        if bad == 0:
+            _tg_reply("\u2705 %d টা ছবি Gallery-te upload hoyeche (%s%s)" % (ok, cat, nm))
+        else:
+            _tg_reply("%d টা upload hoyeche, \u274c %d টা hoyni: %s" % (ok, bad, html_lib.escape(last_err)))
+    except Exception as e:
+        print("[TG-UPLOAD] finish error: " + type(e).__name__)
+        _tg_reply("\u274c Upload shesh kora gelo na. Abar /upload din.")
+
+def _tg_upload_text(text):
+    try:
+        d = _upl_get()
+        if d and d.get("step") == "names":
+            names = _tg_gallery_names(text)
+            threading.Thread(target=_tg_upload_finish, args=(names,), daemon=True).start()
+            return True
+    except Exception as e:
+        print("[TG-UPLOAD] text error: " + type(e).__name__)
+    return False
+
+def _tg_upload_cb(action):
+    try:
+        if prefs_collection is None:
+            return
+        d = _upl_get()
+        if action == "cancel":
+            prefs_collection.delete_one({"_id": UPL_ID})
+            if d and d.get("mid"):
+                _upl_edit(d["mid"], "\u274c Upload cancelled.", {"inline_keyboard": []})
+            return
+        if not d:
+            _tg_reply("Session shesh. Abar /upload din.")
+            return
+        step = d.get("step")
+        files = d.get("files") or []
+        if action == "done" and step == "photos":
+            if not files:
+                _tg_reply("আগে ছবি পাঠান।")
+                return
+            prefs_collection.update_one({"_id": UPL_ID, "step": "photos"}, {"$set": {"step": "names", "at": time.time()}})
+            text, markup = _upl_view("names", len(files))
+            if d.get("mid"):
+                _upl_edit(d["mid"], text, markup)
+        elif action == "skip" and step == "names":
+            _tg_upload_finish([])
+    except Exception as e:
+        print("[TG-UPLOAD] cb error: " + type(e).__name__)
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -2417,6 +2595,8 @@ def _tg_handle_callback(cb_id, data):
         _tg_handle_doc_show(data[2:])
     elif data.startswith("r:"):
         _tg_handle_repo_pick(data[2:])
+    elif data.startswith("u:"):
+        _tg_upload_cb(data[2:])
 
 @app.route('/api/telegram/webhook', methods=['POST'])
 def telegram_webhook():
@@ -2441,9 +2621,11 @@ def telegram_webhook():
     text = str(msg.get("text") or "").strip()
     _doc_ = msg.get("document")
     if (msg.get("photo") or (isinstance(_doc_, dict) and str(_doc_.get("mime_type") or "").startswith("image/"))) and _rate_ok("tg-photo", 30, 60):
-        threading.Thread(target=_tg_handle_photo, args=(msg,), daemon=True).start()
+        threading.Thread(target=_tg_photo_router, args=(msg,), daemon=True).start()
         return jsonify({"ok": True})
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    if text and not text.startswith("/") and _tg_upload_text(text):
+        return jsonify({"ok": True})
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -2461,6 +2643,9 @@ def telegram_webhook():
         elif m.group(1) == "repo":
             if _rate_ok("tg-repo", 10, 600):
                 threading.Thread(target=_tg_handle_repo_menu, daemon=True).start()
+        elif m.group(1) == "upload":
+            if _rate_ok("tg-upload", 10, 600):
+                threading.Thread(target=_tg_upload_start, daemon=True).start()
         elif m.group(1) == "addcard":
             threading.Thread(target=_tg_handle_card_add, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
         elif m.group(1) == "apk":
@@ -2661,6 +2846,7 @@ def _tg_register_webhook():
                     {"command": "card", "description": "\U0001f4b3 My cards"},
                     {"command": "doc", "description": "\U0001f4c4 My documents"},
                     {"command": "repo", "description": "\U0001f4e6 GitHub repo ZIP"},
+                    {"command": "upload", "description": "\U0001f4e4 Upload photos to gallery"},
                     {"command": "extension", "description": "\U0001f9e9 Extension ZIP file"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
