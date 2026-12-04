@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.112.0 - 2026-12-04 (minor)
+- feat: telegram /repo sends repo ZIP
+
 ## v1.111.0 - 2026-12-04 (minor)
 - feat: telegram /doc sends files instead of drive link
 
