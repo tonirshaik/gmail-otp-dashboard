@@ -2331,6 +2331,70 @@ def _tg_handle_repo_pick(key):
         else:
             _tg_reply("Could not download %s. Try again." % html_lib.escape(title))
 
+# tg_gallery_v1: বটে ছবি পাঠালে গ্যালারিতে (Google Drive) আপলোড হয়। ক্যাপশনে নাম দিলে ট্যাগ হয়। পাসওয়ার্ড Render Environment-এ (GALLERY_PASSWORD)।
+GALLERY_API = "https://tonir-image-proxy.tonirshaik.workers.dev/gallery-data"
+TG_PHOTO_MAX = 20 * 1024 * 1024
+
+def _tg_gallery_names(caption):
+    names = []
+    for part in re.split(r"[,\n]+", str(caption or "")):
+        p = re.sub(r"\s+", " ", part).strip()[:40]
+        if p and p.lower() not in [x.lower() for x in names]:
+            names.append(p)
+    return names[:20]
+
+def _tg_handle_photo(msg):
+    try:
+        import urllib.request
+        pw = os.environ.get("GALLERY_PASSWORD", "").strip()
+        if not pw:
+            _tg_reply("Gallery password is not set on the server (GALLERY_PASSWORD).")
+            return
+        if msg.get("photo"):
+            ph = msg["photo"][-1]
+            fid = ph.get("file_id")
+            size = int(ph.get("file_size") or 0)
+            mime = "image/jpeg"
+            name = "tg-%d.jpg" % int(time.time() * 1000)
+        else:
+            doc = msg.get("document") or {}
+            fid = doc.get("file_id")
+            size = int(doc.get("file_size") or 0)
+            mime = str(doc.get("mime_type") or "image/jpeg")
+            name = re.sub(r"[^A-Za-z0-9._-]", "_", str(doc.get("file_name") or ""))[:80] or ("tg-%d.jpg" % int(time.time() * 1000))
+        if not fid:
+            return
+        if size > TG_PHOTO_MAX:
+            _tg_reply("Photo is too big (max 20 MB).")
+            return
+        info = _tg_call("getFile", {"file_id": fid})
+        fpath = (info.get("result") or {}).get("file_path")
+        if not fpath:
+            _tg_reply("Could not read the photo. Try again.")
+            return
+        furl = "https://api.telegram.org/file/bot" + TELEGRAM_BOT_TOKEN + "/" + fpath
+        with urllib.request.urlopen(urllib.request.Request(furl, headers={"User-Agent": "otp-dashboard"}), timeout=60) as r:
+            data = r.read(TG_PHOTO_MAX + 1)
+        if not data or len(data) > TG_PHOTO_MAX:
+            _tg_reply("Photo is too big (max 20 MB).")
+            return
+        names = _tg_gallery_names(msg.get("caption"))
+        cat = "group" if len(names) >= 3 else ("dual" if len(names) == 2 else "single")
+        payload = {"password": pw, "image": "data:%s;base64,%s" % (mime, base64.b64encode(data).decode("ascii")),
+                   "mimeType": mime, "filename": name, "caption": ", ".join(names), "cat": cat}
+        req = urllib.request.Request(GALLERY_API, data=json.dumps(payload).encode("utf-8"),
+                                     headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0 (otp-dashboard)"})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            res = json.loads(r.read().decode("utf-8"))
+        if isinstance(res, dict) and res.get("success"):
+            _tg_reply("\u2705 Gallery-te upload hoyeche (%s%s)" % (cat.capitalize(), (": " + html_lib.escape(", ".join(names))) if names else ""))
+        else:
+            err = str((res or {}).get("error") or "unknown error") if isinstance(res, dict) else "unknown error"
+            _tg_reply("\u274c Upload failed: " + html_lib.escape(err[:150]))
+    except Exception as e:
+        print("[TG-PHOTO] error: " + type(e).__name__)
+        _tg_reply("\u274c Could not upload the photo. Try again.")
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -2375,6 +2439,10 @@ def telegram_webhook():
     if not _rate_ok("tg-cmd", 20, 60):
         return jsonify({"ok": True})
     text = str(msg.get("text") or "").strip()
+    _doc_ = msg.get("document")
+    if (msg.get("photo") or (isinstance(_doc_, dict) and str(_doc_.get("mime_type") or "").startswith("image/"))) and _rate_ok("tg-photo", 30, 60):
+        threading.Thread(target=_tg_handle_photo, args=(msg,), daemon=True).start()
+        return jsonify({"ok": True})
     m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
