@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.109.0 - 2026-12-04 (minor)
+- feat: telegram /card and /addcard (encrypted cards)
+
 ## v1.108.3 - 2026-12-03 (patch)
 - fix: build number from releases feed
 
