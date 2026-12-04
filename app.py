@@ -1568,7 +1568,7 @@ _tg = {}
 def telegram_ready():
     return bool(TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID)
 
-TELEGRAM_DELETE_AFTER = 120   # সেকেন্ড: পাঠানোর ২ মিনিট পর মেসেজ মুছে যাবে
+TELEGRAM_DELETE_AFTER = 30   # সেকেন্ড: পাঠানোর ২ মিনিট পর মেসেজ মুছে যাবে
 
 # tg_timer_v1: মেসেজের নিচে "কত সময় পরে মুছে যাবে" লাইভ কাউন্টডাউন (~১০ সেকেন্ড পর পর এডিট)
 def _tg_countdown_run(message_id, text, markup, caption, delete_fn):
