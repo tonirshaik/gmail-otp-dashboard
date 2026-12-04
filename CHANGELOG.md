@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.110.0 - 2026-12-04 (minor)
+- feat: telegram /doc (documents from vault worker)
+
 ## v1.109.2 - 2026-12-04 (patch)
 - fix: telegram countdown removes one dot every 3s
 
