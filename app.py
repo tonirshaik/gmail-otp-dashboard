@@ -2287,6 +2287,50 @@ def _tg_handle_doc_show(cat):
         else:
             _tg_reply("Could not get the document. Try again.")
 
+# tg_repo_v1: /repo -> ৫টা রিপোর বাটন, চাপলে সর্বশেষ কোডের ZIP পাঠায় (৩০ সেকেন্ড পর মুছে যায়)।
+_TG_REPOS = {
+    "app": ("tonirshaik", "gmail-otp-dashboard", "Gmail OTP Dashboard", "gmail-otp-dashboard.zip"),
+    "gal": ("tonirshaik", "tonirshaik", "Tonir Shaik Gallery", "tonirshaik.zip"),
+    "web": ("tonirshaik", "tonirshaik_web", "Tonir Shaik Web", "tonirshaik_web.zip"),
+    "fbt": ("tonirshaik", "FB-Toolkit-", "FB Toolkit", "fb-toolkit.zip"),
+    "bvt": ("tonirshaik", "Bangla-Voice-Typing", "Bangla Voice Typing", "bangla-voice-typing.zip"),
+}
+_TG_REPO_MAX = 45 * 1024 * 1024
+
+def _tg_handle_repo_menu():
+    try:
+        rows = [[{"text": ("\U0001f4e6 " + v[2])[:40], "callback_data": "r:" + k}] for k, v in _TG_REPOS.items()]
+        _tg_reply("কোন রিপো চান?", {"inline_keyboard": rows})
+    except Exception as e:
+        print("[TG-REPO] menu error: " + type(e).__name__)
+
+def _tg_handle_repo_pick(key):
+    info = _TG_REPOS.get(key)
+    if not info:
+        return
+    owner, repo, title, fname = info
+    try:
+        import urllib.request
+        url = "https://codeload.github.com/%s/%s/zip/HEAD" % (owner, repo)
+        headers = {"User-Agent": "otp-dashboard"}
+        tok = os.environ.get("GITHUB_TOKEN", "").strip()
+        if tok:
+            headers["Authorization"] = "Bearer " + tok
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as r:
+            data = r.read(_TG_REPO_MAX + 1)
+        if len(data) > _TG_REPO_MAX:
+            _tg_reply("ZIP is too big for Telegram (over 45 MB).")
+            return
+        if not _tg_send_file(fname, data, "%s - latest code" % title, auto_delete=True):
+            _tg_reply("Could not send the file. Try again.")
+    except Exception as e:
+        code = getattr(e, "code", None)
+        print("[TG-REPO] error: " + type(e).__name__ + (" " + str(code) if code else ""))
+        if code == 404:
+            _tg_reply("%s: repo not found (maybe private - set GITHUB_TOKEN)." % html_lib.escape(title))
+        else:
+            _tg_reply("Could not download %s. Try again." % html_lib.escape(title))
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -2307,6 +2351,8 @@ def _tg_handle_callback(cb_id, data):
         _tg_handle_card_show(data[2:])
     elif data.startswith("o:"):
         _tg_handle_doc_show(data[2:])
+    elif data.startswith("r:"):
+        _tg_handle_repo_pick(data[2:])
 
 @app.route('/api/telegram/webhook', methods=['POST'])
 def telegram_webhook():
@@ -2329,7 +2375,7 @@ def telegram_webhook():
     if not _rate_ok("tg-cmd", 20, 60):
         return jsonify({"ok": True})
     text = str(msg.get("text") or "").strip()
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -2344,6 +2390,9 @@ def telegram_webhook():
         elif m.group(1) == "doc":
             if _rate_ok("tg-doc", 10, 600):
                 threading.Thread(target=_tg_handle_doc_menu, daemon=True).start()
+        elif m.group(1) == "repo":
+            if _rate_ok("tg-repo", 10, 600):
+                threading.Thread(target=_tg_handle_repo_menu, daemon=True).start()
         elif m.group(1) == "addcard":
             threading.Thread(target=_tg_handle_card_add, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
         elif m.group(1) == "apk":
@@ -2543,6 +2592,7 @@ def _tg_register_webhook():
                     {"command": "apk", "description": "Voice Sender APK (latest)"},
                     {"command": "card", "description": "\U0001f4b3 My cards"},
                     {"command": "doc", "description": "\U0001f4c4 My documents"},
+                    {"command": "repo", "description": "\U0001f4e6 GitHub repo ZIP"},
                     {"command": "extension", "description": "\U0001f9e9 Extension ZIP file"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
