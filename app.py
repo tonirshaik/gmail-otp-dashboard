@@ -2099,6 +2099,74 @@ def _tg_handle_apk():
         print("[TG-APK] error: " + type(e).__name__)
         _tg_reply("GitHub থেকে APK আনা গেল না (%s)। আবার চেষ্টা করুন।" % html_lib.escape(type(e).__name__ + ((" " + str(getattr(e, "code", ""))) if getattr(e, "code", None) else "")))
 
+# tg_card_v1: /card -> কার্ডের বাটন, চাপলে কার্ড দেখায় (২ মিনিট পর মুছে যায়)। তথ্য এনক্রিপ্টেড ডাটাবেসে।
+def _tg_card_fmt(num):
+    return " ".join(num[i:i + 4] for i in range(0, len(num), 4))
+
+def _tg_handle_card_add(arg, mid):
+    try:
+        if mid:
+            try:
+                _tg_call("deleteMessage", {"chat_id": TELEGRAM_CHAT_ID, "message_id": mid})
+            except Exception:
+                pass
+        if _totp_fernet is None or prefs_collection is None:
+            _tg_reply("Card feature is not set up on the server.")
+            return
+        parts = [p.strip() for p in str(arg or "").split("|")]
+        if len(parts) < 4:
+            _tg_reply("Format:\n<code>/addcard Name|Number|MM/YY|CVV|Holder</code>")
+            return
+        name = parts[0][:30]
+        num = re.sub(r"\D", "", parts[1])
+        exp = parts[2][:10]
+        cvv = re.sub(r"\D", "", parts[3])
+        holder = parts[4][:40] if len(parts) > 4 else ""
+        if not name or not (13 <= len(num) <= 19) or not (3 <= len(cvv) <= 4) or not re.fullmatch(r"\d{2}/(\d{2}|\d{4})", exp):
+            _tg_reply("Wrong values. Format:\n<code>/addcard Name|Number|MM/YY|CVV|Holder</code>")
+            return
+        cid = uuid.uuid4().hex
+        blob = _totp_fernet.encrypt(json.dumps({"i": cid, "n": num, "x": exp, "c": cvv, "h": holder}).encode()).decode()
+        prefs_collection.update_one({"_id": "card:" + cid}, {"$set": {"name": name, "enc": blob, "at": time.time()}}, upsert=True)
+        _tg_reply("\u2705 Card saved: <b>%s</b>\n(your message was deleted)" % html_lib.escape(name))
+    except Exception as e:
+        print("[TG-CARD] add error: " + type(e).__name__)
+
+def _tg_handle_card_menu():
+    try:
+        if prefs_collection is None:
+            _tg_reply("Database not connected.")
+            return
+        docs = list(prefs_collection.find({"_id": {"$regex": "^card:"}}, {"name": 1}))
+        docs.sort(key=lambda d: str(d.get("name", "")).lower())
+        if not docs:
+            _tg_reply("No card added yet. Use:\n<code>/addcard Name|Number|MM/YY|CVV|Holder</code>")
+            return
+        rows = [[{"text": ("\U0001f4b3 " + str(d.get("name", "Card")))[:40], "callback_data": "k:" + str(d["_id"])[5:]}] for d in docs[:30]]
+        _tg_reply("কোন কার্ড দেখবেন?", {"inline_keyboard": rows})
+    except Exception as e:
+        print("[TG-CARD] menu error: " + type(e).__name__)
+
+def _tg_handle_card_show(cid):
+    try:
+        if _totp_fernet is None or prefs_collection is None or not re.fullmatch(r"[0-9a-f]{32}", str(cid or "")):
+            return
+        d = prefs_collection.find_one({"_id": "card:" + cid})
+        if not d:
+            _tg_reply("Card not found.")
+            return
+        p = json.loads(_totp_fernet.decrypt(d["enc"].encode()).decode())
+        if p.get("i") != cid:
+            _tg_reply("Could not read the card.")
+            return
+        brand = "VISA" if str(p["n"]).startswith("4") else "CARD"
+        text = "\U0001f4b3 <b>%s</b> \u00b7 %s\n<code>%s</code>\nHolder: %s\nValid: <code>%s</code>   CVV: <code>%s</code>" % (
+            html_lib.escape(str(d.get("name", "Card"))), brand, _tg_card_fmt(str(p["n"])),
+            html_lib.escape(str(p.get("h", ""))), html_lib.escape(str(p["x"])), html_lib.escape(str(p["c"])))
+        _tg_reply(text)
+    except Exception as e:
+        print("[TG-CARD] show error: " + type(e).__name__)
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -2115,6 +2183,8 @@ def _tg_handle_callback(cb_id, data):
         _tg_handle_device_out(data[2:])
     elif data.startswith("x:"):
         _tg_handle_ext_pick(data[2:])
+    elif data.startswith("k:"):
+        _tg_handle_card_show(data[2:])
 
 @app.route('/api/telegram/webhook', methods=['POST'])
 def telegram_webhook():
@@ -2137,7 +2207,7 @@ def telegram_webhook():
     if not _rate_ok("tg-cmd", 20, 60):
         return jsonify({"ok": True})
     text = str(msg.get("text") or "").strip()
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -2147,6 +2217,10 @@ def telegram_webhook():
             threading.Thread(target=_tg_handle_lock, daemon=True).start()
         elif m.group(1) == "app":
             threading.Thread(target=_tg_handle_app, daemon=True).start()
+        elif m.group(1) == "card":
+            threading.Thread(target=_tg_handle_card_menu, daemon=True).start()
+        elif m.group(1) == "addcard":
+            threading.Thread(target=_tg_handle_card_add, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
         elif m.group(1) == "apk":
             if _rate_ok("tg-apk", 6, 600):
                 threading.Thread(target=_tg_handle_apk, daemon=True).start()
@@ -2342,6 +2416,7 @@ def _tg_register_webhook():
                     {"command": "lock", "description": "\U0001f512 Sign out all devices now"},
                     {"command": "app", "description": "\U0001f4f1 Open dashboard in Telegram"},
                     {"command": "apk", "description": "Voice Sender APK (latest)"},
+                    {"command": "card", "description": "\U0001f4b3 My cards"},
                     {"command": "extension", "description": "\U0001f9e9 Extension ZIP file"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
