@@ -2499,19 +2499,48 @@ def _tg_gallery_send(f, names):
         return True, ""
     return False, (str(res.get("error") or "unknown error") if isinstance(res, dict) else "unknown error")[:150]
 
-def _tg_upload_finish(names):
+def _tg_del_msg(mid):
+    if not mid:
+        return
+    try:
+        _tg_call("deleteMessage", {"chat_id": TELEGRAM_CHAT_ID, "message_id": mid})
+    except Exception:
+        pass
+
+def _upl_ask(i):
+    d = _upl_get()
+    if not d:
+        return
+    files = d.get("files") or []
+    if i >= len(files):
+        return
+    cap = "\U0001f5bc ছবি %d/%d \u2014 এই ছবির নাম লিখে পাঠান (কমা দিয়ে, যেমন: Tonir, Rahim)।\nনাম ছাড়া চাইলে Skip চাপুন।" % (i + 1, len(files))
+    kb = {"inline_keyboard": [[{"text": "\u23ed Skip", "callback_data": "u:skip"}, {"text": "\u274c Cancel", "callback_data": "u:cancel"}]]}
+    fid = files[i].get("fid")
+    try:
+        res = _tg_call("sendPhoto", {"chat_id": TELEGRAM_CHAT_ID, "photo": fid, "caption": cap, "reply_markup": kb})
+    except Exception:
+        res = _tg_call("sendDocument", {"chat_id": TELEGRAM_CHAT_ID, "document": fid, "caption": cap, "reply_markup": kb})
+    mid = (res.get("result") or {}).get("message_id")
+    prefs_collection.update_one({"_id": UPL_ID}, {"$set": {"mid": mid, "i": i, "at": time.time()}})
+
+def _tg_upload_finish():
     try:
         d = prefs_collection.find_one_and_delete({"_id": UPL_ID, "step": "names"})
         if not d:
             return
-        mid = d.get("mid")
         files = d.get("files") or []
-        if mid:
-            _upl_edit(mid, "\u23f3 আপলোড হচ্ছে... (%d টা ছবি)" % len(files), {"inline_keyboard": []})
+        _tg_del_msg(d.get("mid"))
+        st = None
+        try:
+            r0 = _tg_call("sendMessage", {"chat_id": TELEGRAM_CHAT_ID, "text": "\u23f3 আপলোড হচ্ছে... (%d টা ছবি)" % len(files)})
+            st = (r0.get("result") or {}).get("message_id")
+        except Exception:
+            st = None
         ok, bad, last_err = 0, 0, ""
         for f in files:
             try:
-                good, err = _tg_gallery_send(f, names)
+                good, err = _tg_gallery_send(f, f.get("names") or [])
             except Exception as e:
                 good, err = False, type(e).__name__
             if good:
@@ -2519,27 +2548,42 @@ def _tg_upload_finish(names):
             else:
                 bad += 1
                 last_err = err
-        if mid:
-            try:
-                _tg_call("deleteMessage", {"chat_id": TELEGRAM_CHAT_ID, "message_id": mid})
-            except Exception:
-                pass
-        cat = "Group" if len(names) >= 3 else ("Dual" if len(names) == 2 else "Single")
-        nm = (": " + html_lib.escape(", ".join(names))) if names else ""
+        _tg_del_msg(st)
         if bad == 0:
-            _tg_reply("\u2705 %d টা ছবি Gallery-te upload hoyeche (%s%s)" % (ok, cat, nm))
+            _tg_reply("\u2705 %d টা ছবি Gallery-te upload hoyeche" % ok)
         else:
             _tg_reply("%d টা upload hoyeche, \u274c %d টা hoyni: %s" % (ok, bad, html_lib.escape(last_err)))
     except Exception as e:
         print("[TG-UPLOAD] finish error: " + type(e).__name__)
         _tg_reply("\u274c Upload shesh kora gelo na. Abar /upload din.")
 
+def _tg_upload_name(names):
+    try:
+        d = _upl_get()
+        if not d or d.get("step") != "names":
+            return
+        files = d.get("files") or []
+        i = int(d.get("i") or 0)
+        if i >= len(files):
+            return
+        r = prefs_collection.update_one({"_id": UPL_ID, "step": "names", "i": i},
+                                        {"$set": {"files.%d.names" % i: names, "i": i + 1, "at": time.time()}})
+        if r.matched_count == 0:
+            return
+        _tg_del_msg(d.get("mid"))
+        if i + 1 < len(files):
+            _upl_ask(i + 1)
+        else:
+            _tg_upload_finish()
+    except Exception as e:
+        print("[TG-UPLOAD] name error: " + type(e).__name__)
+
 def _tg_upload_text(text):
     try:
         d = _upl_get()
         if d and d.get("step") == "names":
             names = _tg_gallery_names(text)
-            threading.Thread(target=_tg_upload_finish, args=(names,), daemon=True).start()
+            threading.Thread(target=_tg_upload_name, args=(names,), daemon=True).start()
             return True
     except Exception as e:
         print("[TG-UPLOAD] text error: " + type(e).__name__)
@@ -2552,8 +2596,9 @@ def _tg_upload_cb(action):
         d = _upl_get()
         if action == "cancel":
             prefs_collection.delete_one({"_id": UPL_ID})
-            if d and d.get("mid"):
-                _upl_edit(d["mid"], "\u274c Upload cancelled.", {"inline_keyboard": []})
+            if d:
+                _tg_del_msg(d.get("mid"))
+            _tg_reply("\u274c Upload cancelled.")
             return
         if not d:
             _tg_reply("Session shesh. Abar /upload din.")
@@ -2564,12 +2609,14 @@ def _tg_upload_cb(action):
             if not files:
                 _tg_reply("আগে ছবি পাঠান।")
                 return
-            prefs_collection.update_one({"_id": UPL_ID, "step": "photos"}, {"$set": {"step": "names", "at": time.time()}})
-            text, markup = _upl_view("names", len(files))
-            if d.get("mid"):
-                _upl_edit(d["mid"], text, markup)
+            r = prefs_collection.update_one({"_id": UPL_ID, "step": "photos"},
+                                            {"$set": {"step": "names", "i": 0, "at": time.time()}})
+            if r.matched_count == 0:
+                return
+            _tg_del_msg(d.get("mid"))
+            _upl_ask(0)
         elif action == "skip" and step == "names":
-            _tg_upload_finish([])
+            _tg_upload_name([])
     except Exception as e:
         print("[TG-UPLOAD] cb error: " + type(e).__name__)
 
