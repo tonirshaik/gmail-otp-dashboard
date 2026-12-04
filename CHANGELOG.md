@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.111.0 - 2026-12-04 (minor)
+- feat: telegram /doc sends files instead of drive link
+
 ## v1.110.0 - 2026-12-04 (minor)
 - feat: telegram /doc (documents from vault worker)
 
