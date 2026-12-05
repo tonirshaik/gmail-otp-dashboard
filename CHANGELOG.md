@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.125.0 - 2026-12-05 (minor)
+- feat: note-e takar ongko thakle mot jog dekhabe
+
 ## v1.124.0 - 2026-12-05 (minor)
 - feat: telegram /remind
 
