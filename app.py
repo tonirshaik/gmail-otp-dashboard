@@ -2790,6 +2790,22 @@ def _tg_handle_note(arg, mid):
     except Exception as e:
         print("[TG-NOTE] error: " + type(e).__name__)
 
+def _note_total(t):
+    """note_total_v1: নোটে টাকার অংক (বাংলা/ইংরেজি) থাকলে যোগফল। ২টার কম অংক হলে None।"""
+    s = str(t).translate(_BN)
+    s = re.sub(r"\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}", " ", s)
+    nums = []
+    for m in re.finditer(r"(?<![A-Za-z\d.,])(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?!\d)", s):
+        whole = m.group(1).replace(",", "")
+        if len(whole) > 8 or (len(whole) > 1 and whole.startswith("0")):
+            continue
+        nums.append(float(whole + (m.group(2) or "")))
+    if len(nums) < 2:
+        return None
+    total = sum(nums)
+    shown = "{:,}".format(int(total)) if total == int(total) else "{:,.2f}".format(total)
+    return shown, len(nums)
+
 def _tg_note_show(nid):
     try:
         if _totp_fernet is None or prefs_collection is None or not re.fullmatch(r"[0-9a-f]{32}", str(nid or "")):
@@ -2799,7 +2815,9 @@ def _tg_note_show(nid):
         if t is None:
             _tg_reply("Note not found.")
             return
-        _tg_reply("\U0001f4dd <b>Note</b>\n" + html_lib.escape(t),
+        _sum = _note_total(t)
+        _extra = ("\n\n\U0001f4b0 <b>মোট: %s টাকা</b> (%d টি অংক)" % _sum) if _sum else ""
+        _tg_reply("\U0001f4dd <b>Note</b>\n" + html_lib.escape(t) + _extra,
                   {"inline_keyboard": [[{"text": "\U0001f5d1 Delete", "callback_data": "nd:" + nid}]]})
     except Exception as e:
         print("[TG-NOTE] show error: " + type(e).__name__)
