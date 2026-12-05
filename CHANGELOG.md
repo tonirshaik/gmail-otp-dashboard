@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.121.1 - 2026-12-05 (patch)
+- fix: /start silent, only /help shows the list
+
 ## v1.121.0 - 2026-12-05 (minor)
 - feat: english bot description and help, owner note
 
