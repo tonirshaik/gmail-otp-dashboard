@@ -2620,6 +2620,19 @@ def _tg_upload_cb(action):
     except Exception as e:
         print("[TG-UPLOAD] cb error: " + type(e).__name__)
 
+# tg_web_v1: /web -> ৩টা সাইটের বাটন, চাপলে টেলিগ্রামের ভেতরেই (Mini App) খোলে।
+def _tg_handle_web_menu():
+    try:
+        sites = [
+            ("\U0001f4e7 Gmail OTP Dashboard", ORIGIN.rstrip("/") + "/"),
+            ("\U0001f5bc Gallery (tonirshaik.online)", "https://tonirshaik.online/"),
+            ("\U0001f310 Tonir Shaik Web", "https://tonirshaik.github.io/tonirshaik_web/"),
+        ]
+        rows = [[{"text": t[:40], "web_app": {"url": u}}] for t, u in sites]
+        _tg_reply("কোন সাইট খুলবেন?", {"inline_keyboard": rows})
+    except Exception as e:
+        print("[TG-WEB] error: " + type(e).__name__)
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -2672,7 +2685,7 @@ def telegram_webhook():
         return jsonify({"ok": True})
     if text and not text.startswith("/") and _tg_upload_text(text):
         return jsonify({"ok": True})
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -2693,6 +2706,8 @@ def telegram_webhook():
         elif m.group(1) == "upload":
             if _rate_ok("tg-upload", 10, 600):
                 threading.Thread(target=_tg_upload_start, daemon=True).start()
+        elif m.group(1) == "web":
+            threading.Thread(target=_tg_handle_web_menu, daemon=True).start()
         elif m.group(1) == "addcard":
             threading.Thread(target=_tg_handle_card_add, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
         elif m.group(1) == "apk":
@@ -2894,6 +2909,7 @@ def _tg_register_webhook():
                     {"command": "doc", "description": "\U0001f4c4 My documents"},
                     {"command": "repo", "description": "\U0001f4e6 GitHub repo ZIP"},
                     {"command": "upload", "description": "\U0001f4e4 Upload photos to gallery"},
+                    {"command": "web", "description": "\U0001f310 Open my websites"},
                     {"command": "extension", "description": "\U0001f9e9 Extension ZIP file"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
