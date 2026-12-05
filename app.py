@@ -3200,6 +3200,152 @@ def _hs_del_do(k):
     except Exception as e:
         print("[TG-HISAB] delete error: " + type(e).__name__)
 
+# tg_todo_v1: /todo -> কাজের তালিকা। বোতাম চাপলে শেষ/বাকি বদলায়। লেখা এনক্রিপ্টেড ডাটাবেসে।
+TODO_MAX = 100
+TODO_CHARS = 200
+
+def _td_all():
+    docs = list(prefs_collection.find({"_id": {"$regex": "^todo:"}}).sort("at", 1).limit(TODO_MAX))
+    out = []
+    for d in docs:
+        try:
+            p = json.loads(_totp_fernet.decrypt(d["enc"].encode()).decode())
+            if p.get("i") != str(d["_id"])[5:]:
+                continue
+            out.append((str(d["_id"])[5:], str(p["t"]), bool(p.get("d"))))
+        except Exception:
+            continue
+    return out
+
+def _td_show(note=""):
+    items = _td_all()
+    if not items:
+        _tg_reply(note + "\u2705 কাজের তালিকা খালি।\n\nনতুন কাজ: <code>/todo কাজের নাম</code>")
+        return
+    rows = []
+    for tid, t, dn in items[:40]:
+        rows.append([{"text": (("\u2705 " if dn else "\u2b1c ") + t)[:40], "callback_data": "zt:" + tid}])
+    done = sum(1 for _i, _t, d in items if d)
+    left = len(items) - done
+    if done:
+        rows.append([{"text": "\U0001f9f9 শেষ হওয়াগুলো মুছুন (%d)" % done, "callback_data": "zc:0"}])
+    _tg_reply(note + "\u2705 <b>কাজের তালিকা</b>\nবাকি: %d \u00b7 শেষ: %d\nবোতাম চাপলে শেষ/বাকি বদলাবে।" % (left, done),
+              {"inline_keyboard": rows})
+
+def _tg_handle_todo(arg, mid):
+    try:
+        if _totp_fernet is None or prefs_collection is None:
+            _tg_reply("Todo is not set up on the server.")
+            return
+        arg = re.sub(r"\s+", " ", str(arg or "")).strip()
+        if not arg:
+            _td_show()
+            return
+        if mid:
+            try:
+                _tg_call("deleteMessage", {"chat_id": TELEGRAM_CHAT_ID, "message_id": mid})
+            except Exception:
+                pass
+        if len(arg) > TODO_CHARS:
+            _tg_reply("কাজের লেখা বড় (max %d অক্ষর)।" % TODO_CHARS)
+            return
+        if prefs_collection.count_documents({"_id": {"$regex": "^todo:"}}) >= TODO_MAX:
+            _tg_reply("তালিকা ভরে গেছে (max %d)। শেষ হওয়াগুলো মুছুন।" % TODO_MAX)
+            return
+        tid = uuid.uuid4().hex
+        blob = _totp_fernet.encrypt(json.dumps({"i": tid, "t": arg, "d": False}).encode()).decode()
+        prefs_collection.update_one({"_id": "todo:" + tid}, {"$set": {"enc": blob, "at": time.time()}}, upsert=True)
+        _td_show("\u2795 যোগ হয়েছে\n(আপনার মেসেজ মুছে গেছে)\n\n")
+    except Exception as e:
+        print("[TG-TODO] error: " + type(e).__name__)
+        _tg_reply("Could not save. Try again.")
+
+def _td_toggle(tid):
+    try:
+        if _totp_fernet is None or prefs_collection is None or not re.fullmatch(r"[0-9a-f]{32}", str(tid or "")):
+            return
+        d = prefs_collection.find_one({"_id": "todo:" + tid})
+        if not d:
+            _tg_reply("কাজটা পাওয়া যায়নি।")
+            return
+        p = json.loads(_totp_fernet.decrypt(d["enc"].encode()).decode())
+        if p.get("i") != tid:
+            return
+        p["d"] = not bool(p.get("d"))
+        blob = _totp_fernet.encrypt(json.dumps(p).encode()).decode()
+        prefs_collection.update_one({"_id": "todo:" + tid}, {"$set": {"enc": blob}})
+        _td_show()
+    except Exception as e:
+        print("[TG-TODO] toggle error: " + type(e).__name__)
+
+def _td_clear():
+    try:
+        if _totp_fernet is None or prefs_collection is None:
+            return
+        ids = ["todo:" + i for i, _t, dn in _td_all() if dn]
+        if ids:
+            prefs_collection.delete_many({"_id": {"$in": ids}})
+        _td_show("\U0001f9f9 %d টি শেষ হওয়া কাজ মোছা হয়েছে।\n\n" % len(ids))
+    except Exception as e:
+        print("[TG-TODO] clear error: " + type(e).__name__)
+
+# tg_weather_v1: /weather -> ফরিদপুর, মাচ্চর ইউনিয়ন, পারানপুরের আবহাওয়া (Open-Meteo, ফ্রি, কোনো চাবি লাগে না)।
+# Render Environment-এ WEATHER_LAT ও WEATHER_LON দিলে সেটাই চলবে, না দিলে নিচের বাড়ির পিন।
+WEATHER_PLACE = "পারানপুর, মাচ্চর ইউনিয়ন, ফরিদপুর"
+
+def _wx_coord(name, default):
+    try:
+        return float(os.environ.get(name, "").strip() or default)
+    except ValueError:
+        return float(default)
+
+def _wx_desc(c):
+    c = int(c or 0)
+    if c == 0:
+        return "\u2600\ufe0f আকাশ পরিষ্কার"
+    if c in (1, 2):
+        return "\u26c5 আংশিক মেঘলা"
+    if c == 3:
+        return "\u2601\ufe0f মেঘলা"
+    if c in (45, 48):
+        return "\U0001f32b কুয়াশা"
+    if 51 <= c <= 57:
+        return "\U0001f326 গুঁড়ি গুঁড়ি বৃষ্টি"
+    if 61 <= c <= 67 or 80 <= c <= 82:
+        return "\U0001f327 বৃষ্টি"
+    if c >= 95:
+        return "\u26c8 বজ্রসহ বৃষ্টি"
+    return "\U0001f324 স্বাভাবিক"
+
+def _tg_handle_weather():
+    try:
+        import urllib.request
+        lat = _wx_coord("WEATHER_LAT", "23.613102")
+        lon = _wx_coord("WEATHER_LON", "89.747303")
+        url = ("https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s"
+               "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m"
+               "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code"
+               "&timezone=Asia%%2FDhaka&forecast_days=3" % (lat, lon))
+        req = urllib.request.Request(url, headers={"User-Agent": "otp-dashboard"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            d = json.loads(r.read().decode("utf-8"))
+        cur = d["current"]
+        dl = d["daily"]
+        lines = ["\U0001f326 <b>আবহাওয়া</b>", html_lib.escape(WEATHER_PLACE), "",
+                 "এখন: <b>%s</b>" % _wx_desc(cur.get("weather_code")),
+                 "\U0001f321 %s\u00b0C (অনুভূত %s\u00b0C)" % (round(cur["temperature_2m"]), round(cur["apparent_temperature"])),
+                 "\U0001f4a7 আর্দ্রতা %s%% \u00b7 \U0001f4a8 বাতাস %s কিমি/ঘণ্টা" % (cur["relative_humidity_2m"], round(cur["wind_speed_10m"])),
+                 ""]
+        names = ["আজ", "আগামীকাল", "পরশু"]
+        for i in range(min(3, len(dl["time"]))):
+            lines.append("%s: %s\u00b0 / %s\u00b0C \u00b7 বৃষ্টির সম্ভাবনা %s%% \u00b7 %s" % (
+                names[i], round(dl["temperature_2m_min"][i]), round(dl["temperature_2m_max"][i]),
+                dl["precipitation_probability_max"][i] or 0, _wx_desc(dl["weather_code"][i])))
+        _tg_reply("\n".join(lines))
+    except Exception as e:
+        print("[TG-WEATHER] error: " + type(e).__name__)
+        _tg_reply("আবহাওয়া আনা গেল না। একটু পরে আবার চেষ্টা করুন।")
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -3232,6 +3378,10 @@ def _tg_handle_callback(cb_id, data):
         _tg_note_del(data[3:])
     elif data.startswith("rd:"):
         _rem_delete(data[3:])
+    elif data.startswith("zt:"):
+        _td_toggle(data[3:])
+    elif data.startswith("zc:"):
+        _td_clear()
     elif data.startswith("hd:"):
         _hs_del_ask(data[3:])
     elif data.startswith("hy:"):
@@ -3272,7 +3422,7 @@ def telegram_webhook():
         return jsonify({"ok": True})
     if text and not text.startswith("/") and _tg_upload_text(text):
         return jsonify({"ok": True})
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -3299,6 +3449,11 @@ def telegram_webhook():
             threading.Thread(target=_tg_handle_note, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
         elif m.group(1) == "remind":
             threading.Thread(target=_tg_handle_remind, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
+        elif m.group(1) == "todo":
+            threading.Thread(target=_tg_handle_todo, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
+        elif m.group(1) == "weather":
+            if _rate_ok("tg-weather", 10, 60):
+                threading.Thread(target=_tg_handle_weather, daemon=True).start()
         elif m.group(1) == "hisab":
             threading.Thread(target=_tg_handle_hisab, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
         elif m.group(1) == "addcard":
@@ -3509,6 +3664,8 @@ def _tg_register_webhook():
                     {"command": "web", "description": "\U0001f310 Open my websites"},
                     {"command": "note", "description": "\U0001f4dd Save and find notes"},
                     {"command": "remind", "description": "\u23f0 Set a reminder"},
+                    {"command": "todo", "description": "\u2705 Kajer talika (to-do)"},
+                    {"command": "weather", "description": "\U0001f326 Abohawa (Faridpur)"},
                     {"command": "hisab", "description": "\U0001f4d2 Baki-r khata (pabo / debo)"},
                     {"command": "extension", "description": "\U0001f9e9 Extension ZIP file"},
                 ]
