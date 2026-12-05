@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.120.1 - 2026-12-05 (patch)
+- fix: bot description wording
+
 ## v1.120.0 - 2026-12-05 (minor)
 - feat: telegram bot description shown on empty chat
 
