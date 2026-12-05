@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.117.0 - 2026-12-05 (minor)
+- feat: telegram /upload can choose Drive or ImgBB
+
 ## v1.116.0 - 2026-12-05 (minor)
 - feat: telegram /web opens sites as mini apps
 
