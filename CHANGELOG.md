@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.123.0 - 2026-12-05 (minor)
+- feat: telegram note list has delete button per note
+
 ## v1.122.0 - 2026-12-05 (minor)
 - feat: telegram /note (encrypted notes)
 
