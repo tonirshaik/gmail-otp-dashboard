@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.134.1 - 2026-12-05 (patch)
+- fix: /bill photo - skip generic names, brand+suffix, flag unsure
+
 ## v1.134.0 - 2026-12-05 (minor)
 - feat: /bill from photo (OCR.space free)
 
