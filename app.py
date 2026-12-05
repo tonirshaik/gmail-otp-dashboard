@@ -2754,7 +2754,8 @@ def _tg_note_list(query):
     rows = []
     for nid, t in items[:30]:
         first = (t.strip().splitlines() or [""])[0]
-        rows.append([{"text": ("\U0001f4dd " + first)[:40], "callback_data": "n:" + nid}])
+        rows.append([{"text": ("\U0001f4dd " + first)[:40], "callback_data": "n:" + nid},  # note_del_btn_v1
+                     {"text": "\U0001f5d1", "callback_data": "nd:" + nid}])
     head = "Your notes (%d)" % len(items) if not query else "Found %d note(s)" % len(items)
     _tg_reply(head, {"inline_keyboard": rows})
 
