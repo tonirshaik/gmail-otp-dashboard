@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.122.0 - 2026-12-05 (minor)
+- feat: telegram /note (encrypted notes)
+
 ## v1.121.1 - 2026-12-05 (patch)
 - fix: /start silent, only /help shows the list
 
