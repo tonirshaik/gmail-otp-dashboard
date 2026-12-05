@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.118.0 - 2026-12-05 (minor)
+- feat: telegram auto-delete user's own messages after 30s
+
 ## v1.117.2 - 2026-12-05 (patch)
 - fix: imgbb upload via cloudflare worker proxy
 
