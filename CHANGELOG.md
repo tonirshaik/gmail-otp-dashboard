@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.133.0 - 2026-12-05 (minor)
+- feat: /bill shop price compare
+
 ## v1.132.0 - 2026-12-05 (minor)
 - feat: telegram /bill medicine total price
 
