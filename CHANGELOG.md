@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.135.0 - 2026-12-05 (minor)
+- feat: /bill photo uses Gemini (free) with OCR.space fallback
+
 ## v1.134.1 - 2026-12-05 (patch)
 - fix: /bill photo - skip generic names, brand+suffix, flag unsure
 
