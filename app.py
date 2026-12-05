@@ -3804,7 +3804,32 @@ def _ocr_space(data):
     txt = "\n".join(str(p.get("ParsedText") or "") for p in (res.get("ParsedResults") or []))
     return txt, ""
 
+_BILL_STOP.update("paracetamol caffeine chlorpheniramine chlorphenamine maleate mizolastine hydrochloride acetaminophen sodium potassium calcium".split())
+_BILL_CNT = {}
+
 def _bill_candidates(text):
+    toks = []
+    for ln in str(text or "").splitlines():
+        toks.extend(t.lower() for t in re.findall(r"[A-Za-z]{3,}", ln))
+    cnt = {}
+    for t in toks:
+        cnt[t] = cnt.get(t, 0) + 1
+    _BILL_CNT.clear()
+    _BILL_CNT.update(cnt)
+    names, bi = [], []
+    for i, t in enumerate(toks):
+        if t in _BILL_STOP or len(t) < 4:
+            continue
+        if t not in names:
+            names.append(t)
+        for j in (i - 1, i + 1):
+            if 0 <= j < len(toks) and toks[j] in _BILL_SUFFIX:
+                b = t + " " + toks[j]
+                if b not in bi:
+                    bi.append(b)
+    return (bi[:6] + names)[:14]
+
+def _bill_candidates_old(text):
     uni, bi = [], []
     for ln in str(text or "").splitlines():
         low = [t.lower() for t in re.findall(r"[A-Za-z]{3,}", ln)]
@@ -3908,8 +3933,12 @@ def _tg_handle_bill_photo(msg):
                 lines.append("%d. <b>%s</b>\n    \u26a0 দাম পাওয়া যায়নি" % (n, html_lib.escape(x["label"])))
                 miss += 1
             else:
-                total += x["price"]
-                lines.append("%d. <b>%s</b>\n    ৳ %s (%s)" % (n, html_lib.escape(x["label"]), fm(x["price"]), html_lib.escape(x["unit"])))
+                unsure = _BILL_CNT.get(x["tok"].split()[0], 2) < 2
+                if not unsure:
+                    total += x["price"]
+                lines.append("%d. <b>%s</b>\n    ৳ %s (%s)\n    \U0001f50d ছবিতে পড়েছে: %s%s" % (
+                    n, html_lib.escape(x["label"]), fm(x["price"]), html_lib.escape(x["unit"]), html_lib.escape(x["tok"]),
+                    "\n    \u2753 নিশ্চিত না, মোটে ধরা হয়নি" if unsure else ""))
         msg_txt = "\U0001f9fe <b>ছবি থেকে হিসাব</b>\n\n" + "\n".join(lines) + "\n\n\U0001f4b0 <b>মোট: ৳ %s</b>" % fm(total)
         if miss:
             msg_txt += "\n(যেগুলোর দাম পাওয়া যায়নি সেগুলো বাদে)"
