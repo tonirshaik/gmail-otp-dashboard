@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.126.0 - 2026-12-05 (minor)
+- feat: telegram /hisab baki-r khata
+
 ## v1.125.0 - 2026-12-05 (minor)
 - feat: note-e takar ongko thakle mot jog dekhabe
 
