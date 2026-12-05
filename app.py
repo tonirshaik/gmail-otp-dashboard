@@ -3450,6 +3450,138 @@ def _tg_song_send(vid):
     except Exception as e:
         print("[TG-SONG] send error: " + type(e).__name__)
 
+# tg_medicine_v1: /medicine নাম -> MedEx (medex.com.bd) থেকে দাম, কাজ, খাওয়ার নিয়ম, পার্শ্বপ্রতিক্রিয়া
+_MED_URLS = {}
+_MED_HEADS = [("ind", r"Indications"), ("pharm", r"Pharmacology"), ("dose", r"Dosage & Administration"),
+              ("inter", r"Interaction"), ("contra", r"Contraindications"), ("side", r"Side Effects"),
+              ("preg", r"Pregnancy & Lactation"), ("prec", r"Precautions & Warnings"),
+              ("spec", r"Use in Special Populations"), ("over", r"Overdose Effects"),
+              ("cls", r"Therapeutic Class"), ("store", r"Storage Conditions"),
+              ("chem", r"Chemical Structure"), ("faq", r"Common Questions.*")]
+
+def _med_send(text, markup=None):
+    p = {"chat_id": TELEGRAM_CHAT_ID, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
+    if markup:
+        p["reply_markup"] = markup
+    _tg_call("sendMessage", p)
+
+def _med_http(url):
+    import urllib.request
+    if (urlparse(url).hostname or "") != "medex.com.bd":
+        raise ValueError("host")
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (otp-dashboard)", "Accept-Language": "en"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return r.geturl(), r.read(1500000).decode("utf-8", "ignore")
+
+def _med_marks(text):
+    marks = []
+    for key, pat in _MED_HEADS:
+        last = None
+        for m in re.finditer(r"(?m)^[ \t]*(?:" + pat + r")[ \t]*$", text):
+            last = m
+        if last:
+            marks.append((last.start(), last.end(), key))
+    marks.sort()
+    return marks
+
+def _med_cut(s, limit):
+    lines = [l.strip() for l in str(s or "").split("\n")]
+    lines = [l for l in lines if l and "রেজিস্টার্ড" not in l and not l.startswith("**")]
+    t = "\n".join(lines)
+    return t if len(t) <= limit else t[:limit].rstrip() + "…"
+
+def _med_format(url, html):
+    text = _tidy_text(html_to_text(html))
+    marks = _med_marks(text)
+    secs = {}
+    for i, (s, e, key) in enumerate(marks):
+        end = marks[i + 1][0] if i + 1 < len(marks) else len(text)
+        secs[key] = text[e:end].strip()
+    head = re.sub(r"\s+", " ", text[:marks[0][0]] if marks else text[:3000])
+    m = re.search(r"(?is)<h1[^>]*>(.*?)</h1>", html)
+    title = _clean_anchor(m.group(1)) if m else ""
+    if not title:
+        m = re.search(r"(?is)<title>(.*?)</title>", html)
+        title = _clean_anchor(m.group(1)).split(" | ")[0] if m else "Medicine"
+    m = re.search(r'(?is)<a\b[^>]*href="[^"]*/generics/\d+/[^"]*"[^>]*>(.*?)</a>', html)
+    generic = _clean_anchor(m.group(1)) if m else ""
+    m = re.search(r'(?is)<a\b[^>]*href="[^"]*/companies/\d+/[^"]*"[^>]*>(.*?)</a>', html)
+    company = _clean_anchor(m.group(1)) if m else ""
+    prices = re.findall(r"(Unit Price|Strip Price|\d+\s?(?:ml|gm|g|mg|L)\s(?:bottle|vial|tube|ampoule|drop|pack|sachet)[^:]{0,25}?)\s*:\s*৳\s*([\d,]+(?:\.\d+)?)(\s*\([^)]{0,40}\))?", head)
+    if prices:
+        price_txt = "\n".join("%s: ৳ %s%s" % (a.strip(), b, c) for a, b, c in prices[:4])
+    else:
+        mm = re.search(r"৳\s*[\d,]+(?:\.\d+)?", head)
+        price_txt = mm.group(0) if mm else "পাওয়া যায়নি"
+    esc = html_lib.escape
+    parts = ["\U0001f48a <b>%s</b>" % esc(title)]
+    if generic or company:
+        parts[0] += "\n" + esc(" · ".join(x for x in (generic, company) if x))
+    parts.append("\U0001f4b0 <b>দাম</b>\n" + esc(price_txt))
+    if secs.get("ind"):
+        parts.append("\U0001f4cb <b>কী কাজ করে</b>\n" + esc(_med_cut(secs["ind"], 450)))
+    if secs.get("dose"):
+        parts.append("\U0001f552 <b>খাওয়ার নিয়ম</b>\n" + esc(_med_cut(secs["dose"], 1100)))
+    if secs.get("side"):
+        parts.append("\u26a0 <b>পার্শ্বপ্রতিক্রিয়া</b>\n" + esc(_med_cut(secs["side"], 600)))
+    parts.append(esc(url))
+    parts.append("\u2757 ডাক্তারের পরামর্শ ছাড়া ওষুধ খাবেন না। তথ্য: MedEx, দাম বদলাতে পারে।")
+    return "\n\n".join(parts)
+
+def _med_search_links(html):
+    order, data = [], {}
+    for m in re.finditer(r'(?is)<a\b[^>]*?href\s*=\s*["\']([^"\']*?/brands/(\d+)/([a-z0-9-]+))[^"\']*["\'][^>]*>(.*?)</a>', html):
+        bid, slug = m.group(2), m.group(3)
+        label = _clean_anchor(m.group(4))[:60]
+        if bid not in data:
+            order.append(bid)
+            data[bid] = ["https://medex.com.bd/brands/%s/%s" % (bid, slug), label]
+        elif label and not data[bid][1]:
+            data[bid][1] = label
+    return [(b, data[b][0], data[b][1] or data[b][0].rsplit("/", 1)[-1]) for b in order]
+
+def _tg_handle_medicine(arg):
+    try:
+        from urllib.parse import quote
+        q = re.sub(r"[\x00-\x1f\x7f]", " ", str(arg or ""))
+        q = re.sub(r"\s+", " ", q).strip()[:40]
+        if not q:
+            _tg_reply("ওষুধের নাম লিখুন, যেমন:\n<code>/medicine napa</code>")
+            return
+        final, html = _med_http("https://medex.com.bd/search?search=" + quote(q))
+        if re.search(r"/brands/\d+/", final):
+            _med_send(_med_format(final, html))
+            return
+        found = _med_search_links(html)
+        if not found:
+            _tg_reply("কিছু পাওয়া গেল না: " + html_lib.escape(q) + "\n(নামটা ইংরেজি অক্ষরে লিখে দেখুন)")
+            return
+        if len(_MED_URLS) > 300:
+            _MED_URLS.clear()
+        if len(found) == 1:
+            f2, h2 = _med_http(found[0][1])
+            _med_send(_med_format(f2, h2))
+            return
+        rows = []
+        for bid, url, label in found[:8]:
+            _MED_URLS[bid] = url
+            rows.append([{"text": ("\U0001f48a " + label)[:40], "callback_data": "md:" + bid}])
+        _med_send("কোনটার তথ্য চান? (%s)" % html_lib.escape(q), {"inline_keyboard": rows})
+    except Exception as e:
+        print("[TG-MED] error: " + type(e).__name__)
+        _tg_reply("ওষুধের তথ্য আনা গেল না। একটু পরে আবার চেষ্টা করুন।")
+
+def _tg_medicine_show(bid):
+    try:
+        if not re.fullmatch(r"\d{1,8}", str(bid or "")):
+            return
+        url = _MED_URLS.get(bid) or ("https://medex.com.bd/brands/" + bid)
+        final, html = _med_http(url)
+        _med_send(_med_format(final, html))
+    except Exception as e:
+        print("[TG-MED] show error: " + type(e).__name__)
+        _tg_reply("ওষুধের তথ্য আনা গেল না। আবার চেষ্টা করুন।")
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -3492,6 +3624,8 @@ def _tg_handle_callback(cb_id, data):
         _hs_del_ask(data[3:])
     elif data.startswith("hy:"):
         _hs_del_do(data[3:])
+    elif data.startswith("md:"):
+        _tg_medicine_show(data[3:])
 
 @app.route('/api/telegram/webhook', methods=['POST'])
 def telegram_webhook():
@@ -3528,7 +3662,7 @@ def telegram_webhook():
         return jsonify({"ok": True})
     if text and not text.startswith("/") and _tg_upload_text(text):
         return jsonify({"ok": True})
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|stats|song|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|stats|song|medicine|med|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -3572,6 +3706,9 @@ def telegram_webhook():
         elif m.group(1) == "extension":
             if _rate_ok("tg-ext", 6, 600):
                 threading.Thread(target=_tg_handle_ext_menu, daemon=True).start()
+        elif m.group(1) in ("medicine", "med"):
+            if _rate_ok("tg-med", 10, 60):
+                threading.Thread(target=_tg_handle_medicine, args=((m.group(2) or ""),), daemon=True).start()
         elif m.group(1) == "song":
             if _rate_ok("tg-song", 10, 60):
                 threading.Thread(target=_tg_handle_song, args=((m.group(2) or ""),), daemon=True).start()
@@ -3781,6 +3918,7 @@ def _tg_register_webhook():
                     {"command": "hisab", "description": "\U0001f4d2 Baki-r khata (pabo / debo)"},
                     {"command": "song", "description": "\U0001f3b5 Gaan khujun (YouTube)"},
                     {"command": "extension", "description": "\U0001f9e9 Extension ZIP file"},
+                    {"command": "medicine", "description": "\U0001f48a Medicine info (price, dose)"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
                 _tg_call("setChatMenuButton", {"chat_id": cid, "menu_button": {"type": "web_app", "text": "Dashboard", "web_app": {"url": ORIGIN.rstrip("/") + "/"}}})
