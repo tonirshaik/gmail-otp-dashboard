@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.131.1 - 2026-12-05 (patch)
+- fix: /medicine reply in Bangla (medex /bn page)
+
 ## v1.131.0 - 2026-12-05 (minor)
 - feat: telegram /medicine command (medex.com.bd)
 
