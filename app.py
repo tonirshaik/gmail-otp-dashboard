@@ -2710,6 +2710,7 @@ def _tg_handle_help():
                 "\U0001f9e9 /extension \u2014 Extension ZIP\n"
                 "\U0001f4f1 /apk \u2014 Voice Sender APK\n"
                 "\U0001f4dd /note \u2014 Save and find notes\n"
+                "\u23f0 /remind \u2014 Set reminders\n"
                 "\U0001f310 /web \u2014 Open my websites inside Telegram\n"
                 "\U0001f5a5 /devices \u2014 Logged-in devices, sign out\n"
                 "\U0001f512 /lock \u2014 Emergency sign-out of all devices\n"
@@ -2819,6 +2820,227 @@ def _tg_note_del(nid):
     except Exception as e:
         print("[TG-NOTE] delete error: " + type(e).__name__)
 
+# tg_remind_v1: /remind -> সময় বলে দিলে বট ঠিক সময়ে মনে করিয়ে দেয়। লেখা এনক্রিপ্টেড, সময় ঢাকার (Asia/Dhaka)।
+REM_MAX = 100
+_REM_TZ = ZoneInfo("Asia/Dhaka")
+_REM_DAYWORDS = {"tomorrow": 1, "tmrw": 1, "tmr": 1, "today": 0, "কালকে": 1, "কাল": 1, "আগামীকাল": 1, "আগামিকাল": 1,
+                 "পরশুদিন": 2, "পরশু": 2, "আজকে": 0, "আজ": 0}
+_REM_PERIOD = {"সকাল": "am", "ভোর": "am", "morning": "am", "দুপুর": "noon", "noon": "noon",
+               "বিকাল": "pm", "বিকেল": "pm", "afternoon": "pm", "সন্ধ্যা": "pm", "সন্ধা": "pm", "evening": "pm",
+               "রাত": "night", "night": "night"}
+_REM_REL = re.compile(r"(?i)(?:^|\s)(?:in\s+)?(\d+(?:\.\d+)?)\s*(minutes|minute|mins|min|m|hours|hour|hrs|hr|h|days|day|d|মিনিট|ঘণ্টা|ঘন্টা|দিন)(?:\s*(?:পরে|পর|later))?(?=\s|$)")
+_REM_DAY = re.compile(r"(?i)(?:^|\s)(tomorrow|tmrw|tmr|today|কালকে|কাল|আগামীকাল|আগামিকাল|পরশুদিন|পরশু|আজকে|আজ)(?=\s|$)")
+_REM_DATE = re.compile(r"(?:^|\s)(\d{1,2})[/-](\d{1,2})(?=\s|$)")
+_REM_PER = re.compile(r"(?i)(?:^|\s)(সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধা|রাত|morning|noon|afternoon|evening|night)\S{0,3}(?=\s|$)")
+_REM_TIME = re.compile(r"(?i)(?:^|\s)(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*(টা\S{0,2}|ঘটিকা\S{0,2}))?(?=\s|$)")
+
+def _rem_cut(s, m):
+    return s[:m.start()] + " " + s[m.end():]
+
+def _rem_hour(h, period, ap):
+    if ap == "pm":
+        return h + 12 if h < 12 else h
+    if ap == "am":
+        return 0 if h == 12 else h
+    if period == "am":
+        return 0 if h == 12 else h
+    if period == "noon":
+        return h + 12 if 1 <= h <= 5 else h
+    if period == "pm":
+        return h + 12 if h < 12 else h
+    if period == "night":
+        if h == 12:
+            return 0
+        return h + 12 if 5 <= h < 12 else h
+    return h
+
+def _rem_clean(s):
+    return re.sub(r"\s+", " ", s).strip(" ,.-:;")[:500]
+
+def _rem_parse(raw):
+    """(status, due_epoch, text, default_time). status: ok | past | far | none"""
+    from datetime import timedelta, time as dtime
+    t = re.sub(r"\s+", " ", str(raw or "").translate(_BN)).strip()
+    now = datetime.now(_REM_TZ)
+    limit = now.timestamp() + 366 * 86400
+    m = _REM_REL.search(t)
+    if m:
+        n = float(m.group(1))
+        u = m.group(2).lower()
+        if u.startswith("d") or u == "দিন":
+            mult = 86400
+        elif u.startswith("h") or u in ("ঘণ্টা", "ঘন্টা"):
+            mult = 3600
+        else:
+            mult = 60
+        secs = int(n * mult)
+        if secs < 60:
+            return "none", 0, "", False
+        due = now.timestamp() + secs
+        if due > limit:
+            return "far", 0, "", False
+        return "ok", due, _rem_clean(_rem_cut(t, m)), False
+    rest = t
+    day_off, dm = None, None
+    m = _REM_DAY.search(rest)
+    if m:
+        day_off = _REM_DAYWORDS.get(m.group(1).lower(), 0)
+        rest = _rem_cut(rest, m)
+    else:
+        m = _REM_DATE.search(rest)
+        if m and 1 <= int(m.group(1)) <= 31 and 1 <= int(m.group(2)) <= 12:
+            dm = (int(m.group(1)), int(m.group(2)))
+            rest = _rem_cut(rest, m)
+    period = None
+    m = _REM_PER.search(rest)
+    if m:
+        period = _REM_PERIOD.get(m.group(1).lower())
+        rest = _rem_cut(rest, m)
+    hh = mm = None
+    for m in _REM_TIME.finditer(rest):
+        marker = m.group(2) or m.group(3) or m.group(4) or period
+        if not marker:
+            continue
+        h = int(m.group(1))
+        mi = int(m.group(2) or 0)
+        ap = (m.group(3) or "").lower() or None
+        if mi > 59 or h > 23 or (ap and not 1 <= h <= 12):
+            continue
+        hh, mm = _rem_hour(h, period, ap), mi
+        rest = _rem_cut(rest, m)
+        break
+    if hh is None and day_off is None and dm is None:
+        return "none", 0, "", False
+    default_time = hh is None
+    if default_time:
+        hh, mm = 9, 0
+    try:
+        if dm:
+            cand = datetime(now.year, dm[1], dm[0], hh, mm, tzinfo=_REM_TZ)
+            if cand <= now:
+                cand = datetime(now.year + 1, dm[1], dm[0], hh, mm, tzinfo=_REM_TZ)
+        else:
+            cand = datetime.combine(now.date() + timedelta(days=day_off or 0), dtime(hh, mm), tzinfo=_REM_TZ)
+            if cand <= now and day_off is None:
+                cand = cand + timedelta(days=1)
+    except ValueError:
+        return "none", 0, "", False
+    if cand <= now:
+        return "past", 0, "", False
+    if cand.timestamp() > limit:
+        return "far", 0, "", False
+    return "ok", cand.timestamp(), _rem_clean(rest), default_time
+
+def _rem_fmt(ts):
+    return datetime.fromtimestamp(ts, _REM_TZ).strftime("%a %d %b, %I:%M %p")
+
+def _rem_dec(d):
+    try:
+        p = json.loads(_totp_fernet.decrypt(d["enc"].encode()).decode())
+        if p.get("i") != str(d["_id"])[4:]:
+            return None
+        return str(p.get("t", ""))
+    except Exception:
+        return None
+
+_REM_HELP = ("Tell me when and what. Examples:\n"
+             "<code>/remind 30m call mom</code>\n"
+             "<code>/remind 2h send the report</code>\n"
+             "<code>/remind 9pm take medicine</code>\n"
+             "<code>/remind tomorrow 9am pay the bill</code>\n"
+             "<code>/remind কাল সকাল ৯টায় বিল দিতে হবে</code>\n"
+             "<code>/remind 25/12 10am birthday</code>\n\n"
+             "<code>/remind</code> alone shows your reminders.")
+
+def _tg_remind_list():
+    docs = list(prefs_collection.find({"_id": {"$regex": "^rem:"}}).sort("due", 1).limit(REM_MAX))
+    rows = []
+    for d in docs:
+        t = _rem_dec(d)
+        if t is None:
+            continue
+        rows.append([{"text": ("\U0001f5d1 " + _rem_fmt(d["due"]) + " \u00b7 " + t)[:60], "callback_data": "rd:" + str(d["_id"])[4:]}])
+    if not rows:
+        _tg_reply("No reminders yet.\n\n" + _REM_HELP)
+        return
+    _tg_reply("Your reminders (%d). Tap one to delete it." % len(rows), {"inline_keyboard": rows[:30]})
+
+def _tg_handle_remind(arg, mid):
+    try:
+        if _totp_fernet is None or prefs_collection is None:
+            _tg_reply("Reminders are not set up on the server.")
+            return
+        arg = str(arg or "").strip()
+        if not arg:
+            _tg_remind_list()
+            return
+        status, due, text, default_time = _rem_parse(arg)
+        if status == "none":
+            _tg_reply("I couldn't find a time in that.\n\n" + _REM_HELP)
+            return
+        if status == "past":
+            _tg_reply("That time has already passed. Pick a later time.")
+            return
+        if status == "far":
+            _tg_reply("Too far away (max 1 year).")
+            return
+        if prefs_collection.count_documents({"_id": {"$regex": "^rem:"}}) >= REM_MAX:
+            _tg_reply("Too many reminders (max %d). Delete some first." % REM_MAX)
+            return
+        text = text or "Reminder"
+        rid = uuid.uuid4().hex
+        blob = _totp_fernet.encrypt(json.dumps({"i": rid, "t": text}).encode()).decode()
+        prefs_collection.update_one({"_id": "rem:" + rid}, {"$set": {"due": due, "enc": blob, "tries": 0, "at": time.time()}}, upsert=True)
+        extra = "\n(no time given, so 9:00 AM)" if default_time else ""
+        _tg_reply("\u23f0 Reminder set\n<b>%s</b>\n%s%s" % (html_lib.escape(_rem_fmt(due)), html_lib.escape(text), extra))
+    except Exception as e:
+        print("[TG-REMIND] error: " + type(e).__name__)
+        _tg_reply("Could not set the reminder. Try again.")
+
+def _rem_delete(rid):
+    try:
+        if prefs_collection is None or not re.fullmatch(r"[0-9a-f]{32}", str(rid or "")):
+            return
+        r = prefs_collection.delete_one({"_id": "rem:" + rid})
+        _tg_reply("\U0001f5d1 Reminder deleted." if r.deleted_count else "Reminder already deleted.")
+    except Exception as e:
+        print("[TG-REMIND] delete error: " + type(e).__name__)
+
+def _rem_fire(d, now):
+    text = _rem_dec(d) or "(could not read this reminder)"
+    late = int(now - float(d.get("due") or now))
+    msg = "\u23f0 <b>Reminder</b>\n" + html_lib.escape(text)
+    if late > 120:
+        msg += "\n(sent %d min late)" % (late // 60)
+    try:
+        _tg_call("sendMessage", {"chat_id": TELEGRAM_CHAT_ID, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True})
+    except Exception as e:
+        print("[REMIND] send failed: " + type(e).__name__)
+        tries = int(d.get("tries") or 0)
+        if tries < 5:
+            prefs_collection.update_one({"_id": d["_id"]}, {"$set": {"due": time.time() + 60, "enc": d["enc"], "tries": tries + 1}}, upsert=True)
+
+def _rem_loop():
+    time.sleep(30)
+    while True:
+        try:
+            now = time.time()
+            while True:
+                d = prefs_collection.find_one_and_delete({"_id": {"$regex": "^rem:"}, "due": {"$lte": now}}, sort=[("due", 1)])
+                if not d:
+                    break
+                _rem_fire(d, now)
+        except Exception as e:
+            print("[REMIND] loop error: " + type(e).__name__)
+        time.sleep(20)
+
+def _start_reminders():
+    if prefs_collection is None or _totp_fernet is None or not telegram_ready():
+        print("[REMIND] বন্ধ (database / TOTP_ENC_KEY / Telegram ঠিক নেই)")
+        return
+    threading.Thread(target=_rem_loop, daemon=True).start()
+    print("[REMIND] চালু")
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -2849,6 +3071,8 @@ def _tg_handle_callback(cb_id, data):
         _tg_note_del_ask(data[3:])
     elif data.startswith("ny:"):
         _tg_note_del(data[3:])
+    elif data.startswith("rd:"):
+        _rem_delete(data[3:])
 
 @app.route('/api/telegram/webhook', methods=['POST'])
 def telegram_webhook():
@@ -2885,7 +3109,7 @@ def telegram_webhook():
         return jsonify({"ok": True})
     if text and not text.startswith("/") and _tg_upload_text(text):
         return jsonify({"ok": True})
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -2910,6 +3134,8 @@ def telegram_webhook():
             threading.Thread(target=_tg_handle_web_menu, daemon=True).start()
         elif m.group(1) == "note":
             threading.Thread(target=_tg_handle_note, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
+        elif m.group(1) == "remind":
+            threading.Thread(target=_tg_handle_remind, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
         elif m.group(1) == "addcard":
             threading.Thread(target=_tg_handle_card_add, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
         elif m.group(1) == "apk":
@@ -3117,6 +3343,7 @@ def _tg_register_webhook():
                     {"command": "upload", "description": "\U0001f4e4 Upload photos to gallery"},
                     {"command": "web", "description": "\U0001f310 Open my websites"},
                     {"command": "note", "description": "\U0001f4dd Save and find notes"},
+                    {"command": "remind", "description": "\u23f0 Set a reminder"},
                     {"command": "extension", "description": "\U0001f9e9 Extension ZIP file"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
@@ -3132,6 +3359,7 @@ def _tg_register_webhook():
                         "\U0001f4e4 /upload \u2014 Upload photos to the gallery\n"
                         "\U0001f4e6 /repo \u2014 GitHub repo ZIP\n"
                         "\U0001f4dd /note \u2014 Save and find notes\n"
+                        "\u23f0 /remind \u2014 Set reminders\n"
                         "\U0001f310 /web \u2014 Open my websites\n"
                         "\U0001f5a5 /devices \u2014 Logged-in devices\n"
                         "\U0001f512 /lock \u2014 Sign out all devices\n\n"
@@ -6104,6 +6332,7 @@ ensure_accounts_unique_index()
 migrate_account_passwords()
 _tg_register_webhook()
 _start_auto_backup()
+_start_reminders()
 
 if ENABLE_PUSH:
     start_push()
