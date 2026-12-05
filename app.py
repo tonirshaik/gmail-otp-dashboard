@@ -2709,6 +2709,7 @@ def _tg_handle_help():
                 "\U0001f4e6 /repo \u2014 GitHub repo ZIP\n"
                 "\U0001f9e9 /extension \u2014 Extension ZIP\n"
                 "\U0001f4f1 /apk \u2014 Voice Sender APK\n"
+                "\U0001f4dd /note \u2014 Save and find notes\n"
                 "\U0001f310 /web \u2014 Open my websites inside Telegram\n"
                 "\U0001f5a5 /devices \u2014 Logged-in devices, sign out\n"
                 "\U0001f512 /lock \u2014 Emergency sign-out of all devices\n"
@@ -2720,6 +2721,102 @@ def _tg_handle_help():
                                  "disable_web_page_preview": True})
     except Exception as e:
         print("[TG-HELP] error: " + type(e).__name__)
+
+# tg_note_v1: /note -> নোট সেভ / তালিকা / খোঁজা / মোছা। নোট এনক্রিপ্টেড ডাটাবেসে।
+NOTE_MAX = 200
+NOTE_CHARS = 2000
+
+def _note_dec(d):
+    try:
+        p = json.loads(_totp_fernet.decrypt(d["enc"].encode()).decode())
+        if p.get("i") != str(d["_id"])[5:]:
+            return None
+        return str(p.get("t", ""))
+    except Exception:
+        return None
+
+def _tg_note_list(query):
+    docs = list(prefs_collection.find({"_id": {"$regex": "^note:"}}).sort("at", -1).limit(NOTE_MAX))
+    items = []
+    for d in docs:
+        t = _note_dec(d)
+        if t is None:
+            continue
+        if query and query.lower() not in t.lower():
+            continue
+        items.append((str(d["_id"])[5:], t))
+    if not items:
+        if query:
+            _tg_reply("No note found for: " + html_lib.escape(query))
+        else:
+            _tg_reply("No notes yet. Save one with:\n<code>/note your text here</code>")
+        return
+    rows = []
+    for nid, t in items[:30]:
+        first = (t.strip().splitlines() or [""])[0]
+        rows.append([{"text": ("\U0001f4dd " + first)[:40], "callback_data": "n:" + nid}])
+    head = "Your notes (%d)" % len(items) if not query else "Found %d note(s)" % len(items)
+    _tg_reply(head, {"inline_keyboard": rows})
+
+def _tg_handle_note(arg, mid):
+    try:
+        if _totp_fernet is None or prefs_collection is None:
+            _tg_reply("Notes are not set up on the server.")
+            return
+        arg = str(arg or "").strip()
+        if not arg:
+            _tg_note_list("")
+            return
+        if arg.lower().startswith("find "):
+            _tg_note_list(arg[5:].strip())
+            return
+        if mid:
+            try:
+                _tg_call("deleteMessage", {"chat_id": TELEGRAM_CHAT_ID, "message_id": mid})
+            except Exception:
+                pass
+        if len(arg) > NOTE_CHARS:
+            _tg_reply("Note is too long (max %d characters)." % NOTE_CHARS)
+            return
+        if prefs_collection.count_documents({"_id": {"$regex": "^note:"}}) >= NOTE_MAX:
+            _tg_reply("Too many notes (max %d). Delete some first." % NOTE_MAX)
+            return
+        nid = uuid.uuid4().hex
+        blob = _totp_fernet.encrypt(json.dumps({"i": nid, "t": arg}).encode()).decode()
+        prefs_collection.update_one({"_id": "note:" + nid}, {"$set": {"enc": blob, "at": time.time()}}, upsert=True)
+        _tg_reply("\u2705 Note saved.\n(your message was deleted)")
+    except Exception as e:
+        print("[TG-NOTE] error: " + type(e).__name__)
+
+def _tg_note_show(nid):
+    try:
+        if _totp_fernet is None or prefs_collection is None or not re.fullmatch(r"[0-9a-f]{32}", str(nid or "")):
+            return
+        d = prefs_collection.find_one({"_id": "note:" + nid})
+        t = _note_dec(d) if d else None
+        if t is None:
+            _tg_reply("Note not found.")
+            return
+        _tg_reply("\U0001f4dd <b>Note</b>\n" + html_lib.escape(t),
+                  {"inline_keyboard": [[{"text": "\U0001f5d1 Delete", "callback_data": "nd:" + nid}]]})
+    except Exception as e:
+        print("[TG-NOTE] show error: " + type(e).__name__)
+
+def _tg_note_del_ask(nid):
+    if not re.fullmatch(r"[0-9a-f]{32}", str(nid or "")):
+        return
+    _tg_reply("Delete this note?", {"inline_keyboard": [[
+        {"text": "\u2705 Yes, delete", "callback_data": "ny:" + nid},
+        {"text": "\u274c No", "callback_data": "nn:0"}]]})
+
+def _tg_note_del(nid):
+    try:
+        if prefs_collection is None or not re.fullmatch(r"[0-9a-f]{32}", str(nid or "")):
+            return
+        r = prefs_collection.delete_one({"_id": "note:" + nid})
+        _tg_reply("\U0001f5d1 Note deleted." if r.deleted_count else "Note already deleted.")
+    except Exception as e:
+        print("[TG-NOTE] delete error: " + type(e).__name__)
 
 def _tg_handle_callback(cb_id, data):
     try:
@@ -2745,6 +2842,12 @@ def _tg_handle_callback(cb_id, data):
         _tg_handle_repo_pick(data[2:])
     elif data.startswith("u:"):
         _tg_upload_cb(data[2:])
+    elif data.startswith("n:"):
+        _tg_note_show(data[2:])
+    elif data.startswith("nd:"):
+        _tg_note_del_ask(data[3:])
+    elif data.startswith("ny:"):
+        _tg_note_del(data[3:])
 
 @app.route('/api/telegram/webhook', methods=['POST'])
 def telegram_webhook():
@@ -2781,7 +2884,7 @@ def telegram_webhook():
         return jsonify({"ok": True})
     if text and not text.startswith("/") and _tg_upload_text(text):
         return jsonify({"ok": True})
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -2804,6 +2907,8 @@ def telegram_webhook():
                 threading.Thread(target=_tg_upload_start, daemon=True).start()
         elif m.group(1) == "web":
             threading.Thread(target=_tg_handle_web_menu, daemon=True).start()
+        elif m.group(1) == "note":
+            threading.Thread(target=_tg_handle_note, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
         elif m.group(1) == "addcard":
             threading.Thread(target=_tg_handle_card_add, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
         elif m.group(1) == "apk":
@@ -3010,6 +3115,7 @@ def _tg_register_webhook():
                     {"command": "repo", "description": "\U0001f4e6 GitHub repo ZIP"},
                     {"command": "upload", "description": "\U0001f4e4 Upload photos to gallery"},
                     {"command": "web", "description": "\U0001f310 Open my websites"},
+                    {"command": "note", "description": "\U0001f4dd Save and find notes"},
                     {"command": "extension", "description": "\U0001f9e9 Extension ZIP file"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
@@ -3024,6 +3130,7 @@ def _tg_register_webhook():
                         "\U0001f4c4 /doc \u2014 Documents\n"
                         "\U0001f4e4 /upload \u2014 Upload photos to the gallery\n"
                         "\U0001f4e6 /repo \u2014 GitHub repo ZIP\n"
+                        "\U0001f4dd /note \u2014 Save and find notes\n"
                         "\U0001f310 /web \u2014 Open my websites\n"
                         "\U0001f5a5 /devices \u2014 Logged-in devices\n"
                         "\U0001f512 /lock \u2014 Sign out all devices\n\n"
