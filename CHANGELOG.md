@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.130.0 - 2026-12-05 (minor)
+- feat: /song one-tap youtube and in-telegram player buttons
+
 ## v1.129.0 - 2026-12-05 (minor)
 - feat: telegram /song youtube search
 
