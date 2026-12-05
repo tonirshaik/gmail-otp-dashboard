@@ -3397,6 +3397,59 @@ def _tg_handle_stats():
         print("[TG-STATS] error: " + type(e).__name__)
         _tg_reply("হিসাব আনা গেল না। আবার চেষ্টা করুন।")
 
+# tg_song_v1: /song -> YouTube-এ গান খুঁজে সেরা ৫টা বোতাম। বোতাম চাপলে লিংক আসে। চাবি: Render Environment-এ YOUTUBE_API_KEY।
+YT_KEY = os.environ.get("YOUTUBE_API_KEY", "").strip()
+
+def _tg_handle_song(arg):
+    try:
+        import urllib.request
+        import urllib.parse
+        import urllib.error
+        q = re.sub(r"\s+", " ", str(arg or "")).strip()[:100]
+        if not YT_KEY:
+            _tg_reply("YouTube চাবি বসানো হয়নি। Render Environment-এ YOUTUBE_API_KEY দিন।")
+            return
+        if not q:
+            _tg_reply("গানের নাম লিখুন, যেমন:\n<code>/song ভালো লাগে না হৃদয় খান</code>")
+            return
+        url = "https://www.googleapis.com/youtube/v3/search?" + urllib.parse.urlencode(
+            {"part": "snippet", "type": "video", "maxResults": 5, "q": q, "key": YT_KEY})
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "otp-dashboard"}), timeout=10) as r:
+                d = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as he:
+            print("[TG-SONG] http " + str(he.code))
+            if he.code in (400, 403):
+                _tg_reply("YouTube চাবি ঠিক নেই, বা আজকের সীমা শেষ। কাল আবার চেষ্টা করুন।")
+            else:
+                _tg_reply("YouTube থেকে আনা গেল না। আবার চেষ্টা করুন।")
+            return
+        rows, lines = [], []
+        for n, it in enumerate(d.get("items", [])[:5], 1):
+            vid = str((it.get("id") or {}).get("videoId") or "")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
+                continue
+            sn = it.get("snippet") or {}
+            title = html_lib.unescape(str(sn.get("title") or ""))
+            chan = html_lib.unescape(str(sn.get("channelTitle") or ""))
+            lines.append("%d. <b>%s</b>\n    %s" % (n, html_lib.escape(title[:80]), html_lib.escape(chan[:40])))
+            rows.append([{"text": ("\u25b6 " + title)[:55], "callback_data": "sg:" + vid}])
+        if not rows:
+            _tg_reply("কিছু পাওয়া গেল না: " + html_lib.escape(q))
+            return
+        _tg_reply("\U0001f3b5 <b>%s</b>\n\n%s" % (html_lib.escape(q), "\n".join(lines)), {"inline_keyboard": rows})
+    except Exception as e:
+        print("[TG-SONG] error: " + type(e).__name__)
+        _tg_reply("গান খোঁজা গেল না। আবার চেষ্টা করুন।")
+
+def _tg_song_send(vid):
+    try:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", str(vid or "")):
+            return
+        _tg_call("sendMessage", {"chat_id": TELEGRAM_CHAT_ID, "text": "\U0001f3b5 https://www.youtube.com/watch?v=" + vid})
+    except Exception as e:
+        print("[TG-SONG] send error: " + type(e).__name__)
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -3405,6 +3458,8 @@ def _tg_handle_callback(cb_id, data):
         pass
     if data.startswith("c:"):
         _tg_handle_code(data[2:])
+    elif data.startswith("sg:"):
+        _tg_song_send(data[3:])
     elif data.startswith("t:"):
         _tg_handle_2fa(data[2:])
     elif data.startswith("tm:"):
@@ -3473,7 +3528,7 @@ def telegram_webhook():
         return jsonify({"ok": True})
     if text and not text.startswith("/") and _tg_upload_text(text):
         return jsonify({"ok": True})
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|stats|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|stats|song|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -3517,6 +3572,9 @@ def telegram_webhook():
         elif m.group(1) == "extension":
             if _rate_ok("tg-ext", 6, 600):
                 threading.Thread(target=_tg_handle_ext_menu, daemon=True).start()
+        elif m.group(1) == "song":
+            if _rate_ok("tg-song", 10, 60):
+                threading.Thread(target=_tg_handle_song, args=((m.group(2) or ""),), daemon=True).start()
         elif m.group(1) == "start":
             pass
         elif m.group(1) == "help":
@@ -3721,6 +3779,7 @@ def _tg_register_webhook():
                     {"command": "weather", "description": "\U0001f326 Abohawa (Faridpur)"},
                     {"command": "stats", "description": "\U0001f4ca Bot-er hisab (code / login)"},
                     {"command": "hisab", "description": "\U0001f4d2 Baki-r khata (pabo / debo)"},
+                    {"command": "song", "description": "\U0001f3b5 Gaan khujun (YouTube)"},
                     {"command": "extension", "description": "\U0001f9e9 Extension ZIP file"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
