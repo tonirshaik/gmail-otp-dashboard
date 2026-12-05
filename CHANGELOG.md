@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.127.1 - 2026-12-05 (patch)
+- fix: weather place spelling
+
 ## v1.127.0 - 2026-12-05 (minor)
 - feat: telegram /todo and /weather
 
