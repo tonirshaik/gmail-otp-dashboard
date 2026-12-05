@@ -2689,6 +2689,13 @@ def _tg_handle_web_menu():
     except Exception as e:
         print("[TG-WEB] error: " + type(e).__name__)
 
+# tg_userdel_v1: আপনার পাঠানো মেসেজ (ছবি/লেখা/কমান্ড) কিছুক্ষণ পর বট নিজে মুছে দেয়।
+def _tg_user_del(mid):
+    try:
+        _tg_call("deleteMessage", {"chat_id": TELEGRAM_CHAT_ID, "message_id": mid})
+    except Exception as e:
+        print("[TG-USERDEL] failed: " + type(e).__name__)
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -2735,6 +2742,14 @@ def telegram_webhook():
     if not _rate_ok("tg-cmd", 20, 60):
         return jsonify({"ok": True})
     text = str(msg.get("text") or "").strip()
+    try:
+        _umid = msg.get("message_id")
+        if _umid:
+            _ut = threading.Timer(TELEGRAM_DELETE_AFTER, _tg_user_del, args=(_umid,))
+            _ut.daemon = True
+            _ut.start()
+    except Exception:
+        pass
     _doc_ = msg.get("document")
     if (msg.get("photo") or (isinstance(_doc_, dict) and str(_doc_.get("mime_type") or "").startswith("image/"))) and _rate_ok("tg-photo", 30, 60):
         threading.Thread(target=_tg_photo_router, args=(msg,), daemon=True).start()
