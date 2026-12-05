@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.117.2 - 2026-12-05 (patch)
+- fix: imgbb upload via cloudflare worker proxy
+
 ## v1.117.1 - 2026-12-05 (patch)
 - fix: imgbb request with browser-like headers
 
