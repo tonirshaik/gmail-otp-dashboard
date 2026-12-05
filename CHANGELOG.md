@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.127.0 - 2026-12-05 (minor)
+- feat: telegram /todo and /weather
+
 ## v1.126.0 - 2026-12-05 (minor)
 - feat: telegram /hisab baki-r khata
 
