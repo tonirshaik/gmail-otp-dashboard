@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.131.3 - 2026-12-05 (patch)
+- fix: /medicine always load Bangla page
+
 ## v1.131.2 - 2026-12-05 (patch)
 - fix: /medicine list items shown with bullets
 
