@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.129.0 - 2026-12-05 (minor)
+- feat: telegram /song youtube search
+
 ## v1.128.0 - 2026-12-05 (minor)
 - feat: telegram /stats
 
