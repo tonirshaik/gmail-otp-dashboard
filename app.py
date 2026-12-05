@@ -3604,6 +3604,106 @@ def _tg_handle_medicine(arg):
         print("[TG-MED] error: " + type(e).__name__)
         _tg_reply("ওষুধের তথ্য আনা গেল না। একটু পরে আবার চেষ্টা করুন।")
 
+# tg_bill_v1: /bill napa, sinamin x2 ... -> প্রতিটির এক পাতার দাম MedEx থেকে নিয়ে মোট হিসাব
+def _med_price_of(html):
+    text = _tidy_text(html_to_text(html))
+    p0 = text.find("Unit Price")
+    if p0 < 0:
+        p0 = text.find("৳")
+    if p0 < 0:
+        return None
+    head = re.sub(r"\s+", " ", text[p0:p0 + 600])
+    rows = re.findall(r"(Unit Price|Strip Price|\d+\s?(?:ml|gm|g|mg|L)\s(?:bottle|vial|tube|ampoule|drop|pack|sachet)[^:]{0,25}?)\s*:\s*৳\s*([\d,]+(?:\.\d+)?)", head)
+    if not rows:
+        return None
+    chosen = None
+    for lab, amt in rows:
+        if lab == "Strip Price":
+            chosen = ("পাতা", amt)
+            break
+    if chosen is None:
+        lab, amt = rows[0]
+        chosen = ("প্রতি পিস" if lab == "Unit Price" else lab.strip(), amt)
+    try:
+        return float(chosen[1].replace(",", "")), chosen[0]
+    except ValueError:
+        return None
+
+def _med_pick(found, q):
+    words = re.findall(r"[a-z0-9]+", q.lower())
+    cand = [f for f in found if all(w in f[2].lower() for w in words)] or found
+    tab = [f for f in cand if re.search(r"tablet|capsule", f[2], re.I)]
+    return min(tab or cand, key=lambda f: len(f[2]))
+
+def _med_bill_one(name):
+    from urllib.parse import quote
+    final, html = _med_http("https://medex.com.bd/search?search=" + quote(name))
+    if re.search(r"/brands/\d+/", final):
+        m = re.search(r"(?is)<h1[^>]*>(.*?)</h1>", html)
+        label = _clean_anchor(m.group(1)) if m else name
+    else:
+        found = _med_search_links(html)
+        if not found:
+            return None
+        pick = _med_pick(found, name)
+        label = pick[2]
+        final, html = _med_http(pick[1])
+    pr = _med_price_of(html)
+    if not pr:
+        return {"label": label, "price": None, "unit": ""}
+    return {"label": label, "price": pr[0], "unit": pr[1]}
+
+def _med_bill_safe(name):
+    try:
+        return _med_bill_one(name)
+    except Exception as e:
+        print("[TG-BILL] item error: " + type(e).__name__)
+        return "err"
+
+def _tg_handle_bill(arg):
+    try:
+        import concurrent.futures as _cf
+        raw = str(arg or "").translate(_BN)
+        items = []
+        for part in re.split(r"[\n,;،]+", raw):
+            p = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", part)).strip()
+            if not p:
+                continue
+            qty = 1
+            m = re.match(r"^(.*?)(?:\s+[xX×]\s*|\s*\*\s*)(\d{1,2})$", p)
+            if m and m.group(1).strip():
+                p, qty = m.group(1).strip(), max(1, int(m.group(2)))
+            items.append((p[:40], qty))
+        if not items:
+            _tg_reply("ওষুধগুলো কমা বা নতুন লাইন দিয়ে লিখুন, যেমন:\n<code>/bill napa, sinamin, ace x2</code>\n(x২ মানে ২ পাতা)")
+            return
+        if len(items) > 8:
+            _tg_reply("একবারে সর্বোচ্চ ৮টা ওষুধ দিন।")
+            return
+        with _cf.ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(lambda it: _med_bill_safe(it[0]), items))
+        lines, total, miss = [], 0.0, 0
+        for n, ((name, qty), r) in enumerate(zip(items, results), 1):
+            if r is None or r == "err":
+                lines.append("%d. \u274c %s \u2014 %s" % (n, html_lib.escape(name), "পাওয়া যায়নি" if r is None else "আনা গেল না"))
+                miss += 1
+            elif r["price"] is None:
+                lines.append("%d. <b>%s</b>\n    \u26a0 দাম পাওয়া যায়নি" % (n, html_lib.escape(r["label"])))
+                miss += 1
+            else:
+                sub = r["price"] * qty
+                total += sub
+                lines.append("%d. <b>%s</b>\n    ৳ %s \u00d7 %d (%s) = ৳ %s" % (
+                    n, html_lib.escape(r["label"]), "{:,.2f}".format(r["price"]), qty, html_lib.escape(r["unit"]), "{:,.2f}".format(sub)))
+        text = "\U0001f9fe <b>হিসাব</b>\n\n" + "\n".join(lines) + "\n\n\U0001f4b0 <b>মোট: ৳ %s</b>" % "{:,.2f}".format(total)
+        if miss:
+            text += "\n(যেগুলোর দাম পাওয়া যায়নি সেগুলো বাদে)"
+        text += "\n\n\u2139 ভুল ওষুধ এলে পুরো নাম লিখুন, যেমন: napa 500 mg tablet। দোকানে দাম একটু আলাদা হতে পারে।"
+        _med_send(text)
+    except Exception as e:
+        print("[TG-BILL] error: " + type(e).__name__)
+        _tg_reply("হিসাব করা গেল না। একটু পরে আবার চেষ্টা করুন।")
+
 def _tg_medicine_show(bid):
     try:
         if not re.fullmatch(r"\d{1,8}", str(bid or "")):
@@ -3699,7 +3799,7 @@ def telegram_webhook():
         return jsonify({"ok": True})
     if text and not text.startswith("/") and _tg_upload_text(text):
         return jsonify({"ok": True})
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|stats|song|medicine|med|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|stats|song|medicine|med|bill|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -3743,6 +3843,9 @@ def telegram_webhook():
         elif m.group(1) == "extension":
             if _rate_ok("tg-ext", 6, 600):
                 threading.Thread(target=_tg_handle_ext_menu, daemon=True).start()
+        elif m.group(1) == "bill":
+            if _rate_ok("tg-bill", 6, 60):
+                threading.Thread(target=_tg_handle_bill, args=((m.group(2) or ""),), daemon=True).start()
         elif m.group(1) in ("medicine", "med"):
             if _rate_ok("tg-med", 10, 60):
                 threading.Thread(target=_tg_handle_medicine, args=((m.group(2) or ""),), daemon=True).start()
@@ -3956,6 +4059,7 @@ def _tg_register_webhook():
                     {"command": "song", "description": "\U0001f3b5 Gaan khujun (YouTube)"},
                     {"command": "extension", "description": "\U0001f9e9 Extension ZIP file"},
                     {"command": "medicine", "description": "\U0001f48a Medicine info (price, dose)"},
+                    {"command": "bill", "description": "\U0001f9fe Medicine bill (total price)"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
                 _tg_call("setChatMenuButton", {"chat_id": cid, "menu_button": {"type": "web_app", "text": "Dashboard", "web_app": {"url": ORIGIN.rstrip("/") + "/"}}})
