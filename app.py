@@ -2812,7 +2812,9 @@ def telegram_webhook():
         elif m.group(1) == "extension":
             if _rate_ok("tg-ext", 6, 600):
                 threading.Thread(target=_tg_handle_ext_menu, daemon=True).start()
-        elif m.group(1) in ("start", "help"):
+        elif m.group(1) == "start":
+            pass
+        elif m.group(1) == "help":
             threading.Thread(target=_tg_handle_help, daemon=True).start()
         else:
             threading.Thread(target=_tg_handle_code, args=((m.group(2) or "") if m.group(1) == "code" else "",), daemon=True).start()
