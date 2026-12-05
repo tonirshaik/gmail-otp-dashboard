@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.119.0 - 2026-12-05 (minor)
+- feat: telegram /start and /help description
+
 ## v1.118.0 - 2026-12-05 (minor)
 - feat: telegram auto-delete user's own messages after 30s
 
