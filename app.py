@@ -3500,7 +3500,7 @@ def _med_cut(s, limit):
     return t if len(t) <= limit else t[:limit].rstrip() + "…"
 
 def _med_format(url, html):
-    text = _tidy_text(html_to_text(html))
+    text = _tidy_text(html_to_text(re.sub(r"(?i)<li\b[^>]*>", "\n\u2022 ", html)))
     marks = _med_marks(text)
     secs = {}
     for i, (s, e, key) in enumerate(marks):
