@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.116.0 - 2026-12-05 (minor)
+- feat: telegram /web opens sites as mini apps
+
 ## v1.115.0 - 2026-12-04 (minor)
 - feat: telegram /upload asks names per photo
 
