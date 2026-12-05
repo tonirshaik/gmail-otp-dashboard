@@ -3433,7 +3433,7 @@ def _tg_handle_song(arg):
             title = html_lib.unescape(str(sn.get("title") or ""))
             chan = html_lib.unescape(str(sn.get("channelTitle") or ""))
             lines.append("%d. <b>%s</b>\n    %s" % (n, html_lib.escape(title[:80]), html_lib.escape(chan[:40])))
-            rows.append([{"text": ("\u25b6 " + title)[:55], "callback_data": "sg:" + vid}])
+            rows.append([{"text": "\u25b6 %d YouTube" % n, "url": "https://www.youtube.com/watch?v=" + vid}, {"text": "\U0001f4f2 %d Telegram-e" % n, "web_app": {"url": "https://www.youtube.com/embed/" + vid + "?playsinline=1"}}])
         if not rows:
             _tg_reply("কিছু পাওয়া গেল না: " + html_lib.escape(q))
             return
