@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.134.0 - 2026-12-05 (minor)
+- feat: /bill from photo (OCR.space free)
+
 ## v1.133.0 - 2026-12-05 (minor)
 - feat: /bill shop price compare
 
