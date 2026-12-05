@@ -3669,6 +3669,80 @@ def _tg_handle_bill(arg):
             p = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", part)).strip()
             if not p:
                 continue
+            qty, shop = None, None
+            for _ in range(2):
+                m = re.match(r"^(.*?)(?:\s+[xX×]\s*|\s*\*\s*)(\d{1,2})$", p)
+                if m and m.group(1).strip() and qty is None:
+                    p, qty = m.group(1).strip(), max(1, int(m.group(2)))
+                m = re.match(r"^(.*\S)\s+(\d+(?:\.\d+)?)$", p)
+                if m and shop is None:
+                    p, shop = m.group(1).strip(), float(m.group(2))
+            items.append((p[:40], qty or 1, shop))
+        if not items:
+            _tg_reply("ওষুধগুলো কমা বা নতুন লাইন দিয়ে লিখুন। দোকানি যে দাম নিচ্ছে সেটা নামের পরে লিখুন:\n<code>/bill napa 15, sinamin 5, ace x2 20</code>\n(x২ মানে ২ পাতা; দাম এক পাতার; দাম না লিখলে MedEx-এর দাম ধরবে)")
+            return
+        if len(items) > 8:
+            _tg_reply("একবারে সর্বোচ্চ ৮টা ওষুধ দিন।")
+            return
+        with _cf.ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(lambda it: _med_bill_safe(it[0]), items))
+        fm = lambda x: "{:,.2f}".format(x)
+        lines, tot_m, tot_s, miss, any_shop = [], 0.0, 0.0, 0, False
+        for n, ((name, qty, shop), r) in enumerate(zip(items, results), 1):
+            if r is None or r == "err":
+                lines.append("%d. \u274c %s \u2014 %s" % (n, html_lib.escape(name), "পাওয়া যায়নি" if r is None else "আনা গেল না"))
+                miss += 1
+                continue
+            if r["price"] is None:
+                lines.append("%d. <b>%s</b>\n    \u26a0 MedEx-এ দাম পাওয়া যায়নি" % (n, html_lib.escape(r["label"])))
+                miss += 1
+                continue
+            mp = r["price"]
+            sp = shop if shop is not None else mp
+            tot_m += mp * qty
+            tot_s += sp * qty
+            head = "%d. <b>%s</b> (%s)" % (n, html_lib.escape(r["label"]), html_lib.escape(r["unit"]))
+            if shop is None:
+                lines.append("%s\n    ৳ %s \u00d7 %d = ৳ %s" % (head, fm(mp), qty, fm(mp * qty)))
+            else:
+                any_shop = True
+                diff = sp - mp
+                if abs(diff) < 0.005:
+                    note = "\u2705 ঠিক দামই নিয়েছে"
+                elif diff > 0:
+                    note = "\u26a0 ৳ %s বেশি (%d%%)" % (fm(diff), round(diff / mp * 100))
+                else:
+                    note = "\u2705 ৳ %s কম" % fm(-diff)
+                lines.append("%s\n    MedEx ৳ %s \u00b7 দোকান ৳ %s \u00d7 %d = ৳ %s\n    %s" % (head, fm(mp), fm(sp), qty, fm(sp * qty), note))
+        text = "\U0001f9fe <b>হিসাব</b>\n\n" + "\n".join(lines)
+        if any_shop:
+            gap = tot_s - tot_m
+            text += "\n\n\U0001f4b0 MedEx-এর দামে মোট: ৳ %s\n\U0001f3ea দোকানের দামে মোট: ৳ %s" % (fm(tot_m), fm(tot_s))
+            if gap > 0.005:
+                text += "\n\u26a0 <b>মোট বেশি নিয়েছে: ৳ %s</b>" % fm(gap)
+            elif gap < -0.005:
+                text += "\n\u2705 <b>মোট কম নিয়েছে: ৳ %s</b>" % fm(-gap)
+            else:
+                text += "\n\u2705 <b>দাম একদম মিলেছে</b>"
+        else:
+            text += "\n\n\U0001f4b0 <b>মোট: ৳ %s</b>" % fm(tot_m)
+        if miss:
+            text += "\n(যেগুলোর দাম পাওয়া যায়নি সেগুলো বাদে)"
+        text += "\n\n\u2139 ভুল ওষুধ এলে পুরো নাম লিখুন, যেমন: napa 500 mg tablet 12। দামের আগে mg/ml লিখলে সেটা ওষুধের নামের অংশ ধরবে।"
+        _med_send(text)
+    except Exception as e:
+        print("[TG-BILL] error: " + type(e).__name__)
+        _tg_reply("হিসাব করা গেল না। একটু পরে আবার চেষ্টা করুন।")
+
+def _tg_handle_bill_old(arg):
+    try:
+        import concurrent.futures as _cf
+        raw = str(arg or "").translate(_BN)
+        items = []
+        for part in re.split(r"[\n,;،]+", raw):
+            p = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", part)).strip()
+            if not p:
+                continue
             qty = 1
             m = re.match(r"^(.*?)(?:\s+[xX×]\s*|\s*\*\s*)(\d{1,2})$", p)
             if m and m.group(1).strip():
