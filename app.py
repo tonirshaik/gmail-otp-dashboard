@@ -3457,7 +3457,11 @@ _MED_HEADS = [("ind", r"Indications"), ("pharm", r"Pharmacology"), ("dose", r"Do
               ("preg", r"Pregnancy & Lactation"), ("prec", r"Precautions & Warnings"),
               ("spec", r"Use in Special Populations"), ("over", r"Overdose Effects"),
               ("cls", r"Therapeutic Class"), ("store", r"Storage Conditions"),
-              ("chem", r"Chemical Structure"), ("faq", r"Common Questions.*")]
+              ("chem", r"Chemical Structure"), ("faq", r"Common Questions.*"),
+              ("ind", r"নির্দেশনা"), ("pharm", r"ফার্মাকোলজি"), ("dose", r"মাত্রা ও সেবনবিধি"),
+              ("inter", r"ঔষধের মিথষ্ক্রিয়া"), ("contra", r"প্রতিনির্দেশনা"), ("side", r"পার্শ্ব[ \-]?প্রতিক্রিয়া"),
+              ("preg", r"গর্ভাবস্থায় ও স্তন্যদানকালে"), ("prec", r"সতর্কতা"), ("over", r"মাত্রাধিক্যতা"),
+              ("cls", r"থেরাপিউটিক ক্লাস"), ("store", r"সংরক্ষণ"), ("chem", r"রাসায়নিক গঠন")]
 
 def _med_send(text, markup=None):
     p = {"chat_id": TELEGRAM_CHAT_ID, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
@@ -3472,6 +3476,11 @@ def _med_http(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (otp-dashboard)", "Accept-Language": "en"})
     with urllib.request.urlopen(req, timeout=15) as r:
         return r.geturl(), r.read(1500000).decode("utf-8", "ignore")
+
+def _med_bn(url):
+    u = re.sub(r"[?#].*$", "", str(url or ""))
+    m = re.match(r"(https://medex\.com\.bd/brands/\d+/[a-z0-9-]+)(?:/(?:en|bn))?$", u)
+    return (m.group(1) + "/bn") if m else url
 
 def _med_marks(text):
     marks = []
@@ -3497,7 +3506,12 @@ def _med_format(url, html):
     for i, (s, e, key) in enumerate(marks):
         end = marks[i + 1][0] if i + 1 < len(marks) else len(text)
         secs[key] = text[e:end].strip()
-    head = re.sub(r"\s+", " ", text[:marks[0][0]] if marks else text[:3000])
+    p0 = text.find("Unit Price")
+    if p0 < 0:
+        p0 = text.find("৳")
+    p0 = max(p0, 0)
+    nxt = [s for s, _e, _k in marks if s > p0]
+    head = re.sub(r"\s+", " ", text[p0:(nxt[0] if nxt else p0 + 3000)])
     m = re.search(r"(?is)<h1[^>]*>(.*?)</h1>", html)
     title = _clean_anchor(m.group(1)) if m else ""
     if not title:
@@ -3509,7 +3523,7 @@ def _med_format(url, html):
     company = _clean_anchor(m.group(1)) if m else ""
     prices = re.findall(r"(Unit Price|Strip Price|\d+\s?(?:ml|gm|g|mg|L)\s(?:bottle|vial|tube|ampoule|drop|pack|sachet)[^:]{0,25}?)\s*:\s*৳\s*([\d,]+(?:\.\d+)?)(\s*\([^)]{0,40}\))?", head)
     if prices:
-        price_txt = "\n".join("%s: ৳ %s%s" % (a.strip(), b, c) for a, b, c in prices[:4])
+        price_txt = "\n".join("%s: ৳ %s%s" % (a.strip().replace("Unit Price", "প্রতি পিস দাম").replace("Strip Price", "স্ট্রিপের দাম"), b, c) for a, b, c in prices[:4])
     else:
         mm = re.search(r"৳\s*[\d,]+(?:\.\d+)?", head)
         price_txt = mm.group(0) if mm else "পাওয়া যায়নি"
@@ -3521,7 +3535,7 @@ def _med_format(url, html):
     if secs.get("ind"):
         parts.append("\U0001f4cb <b>কী কাজ করে</b>\n" + esc(_med_cut(secs["ind"], 450)))
     if secs.get("dose"):
-        parts.append("\U0001f552 <b>খাওয়ার নিয়ম</b>\n" + esc(_med_cut(secs["dose"], 1100)))
+        parts.append("\U0001f552 <b>খাওয়ার নিয়ম</b>\n" + esc(_med_cut(secs["dose"], 1500)))
     if secs.get("side"):
         parts.append("\u26a0 <b>পার্শ্বপ্রতিক্রিয়া</b>\n" + esc(_med_cut(secs["side"], 600)))
     parts.append(esc(url))
@@ -3550,7 +3564,8 @@ def _tg_handle_medicine(arg):
             return
         final, html = _med_http("https://medex.com.bd/search?search=" + quote(q))
         if re.search(r"/brands/\d+/", final):
-            _med_send(_med_format(final, html))
+            f3, h3 = _med_http(_med_bn(final))
+            _med_send(_med_format(f3, h3))
             return
         found = _med_search_links(html)
         if not found:
@@ -3559,7 +3574,7 @@ def _tg_handle_medicine(arg):
         if len(_MED_URLS) > 300:
             _MED_URLS.clear()
         if len(found) == 1:
-            f2, h2 = _med_http(found[0][1])
+            f2, h2 = _med_http(_med_bn(found[0][1]))
             _med_send(_med_format(f2, h2))
             return
         rows = []
@@ -3576,7 +3591,7 @@ def _tg_medicine_show(bid):
         if not re.fullmatch(r"\d{1,8}", str(bid or "")):
             return
         url = _MED_URLS.get(bid) or ("https://medex.com.bd/brands/" + bid)
-        final, html = _med_http(url)
+        final, html = _med_http(_med_bn(url))
         _med_send(_med_format(final, html))
     except Exception as e:
         print("[TG-MED] show error: " + type(e).__name__)
