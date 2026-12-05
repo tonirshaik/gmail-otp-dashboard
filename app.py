@@ -3291,7 +3291,7 @@ def _td_clear():
 
 # tg_weather_v1: /weather -> ফরিদপুর, মাচ্চর ইউনিয়ন, পারানপুরের আবহাওয়া (Open-Meteo, ফ্রি, কোনো চাবি লাগে না)।
 # Render Environment-এ WEATHER_LAT ও WEATHER_LON দিলে সেটাই চলবে, না দিলে নিচের বাড়ির পিন।
-WEATHER_PLACE = "পারানপুর, মাচ্চর ইউনিয়ন, ফরিদপুর"
+WEATHER_PLACE = "পরানপুর, মাচ্চর ইউনিয়ন, ফরিদপুর"
 
 def _wx_coord(name, default):
     try:
