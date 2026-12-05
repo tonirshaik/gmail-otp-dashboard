@@ -2696,6 +2696,31 @@ def _tg_user_del(mid):
     except Exception as e:
         print("[TG-USERDEL] failed: " + type(e).__name__)
 
+# tg_help_v1: /start ও /help -> বটের কাজের বর্ণনা।
+def _tg_handle_help():
+    try:
+        text = ("\U0001f916 <b>OTP Inbox Bot</b>\n"
+                "আপনার ব্যক্তিগত সহকারী। যা যা করতে পারে:\n\n"
+                "\U0001f4e7 /code \u2014 Gmail-এর OTP কোড\n"
+                "\U0001f510 /2fa \u2014 2FA (Authenticator) কোড\n"
+                "\U0001f4b3 /card \u2014 কার্ডের তথ্য\n"
+                "\U0001f4c4 /doc \u2014 ডকুমেন্ট (CV, Passport ইত্যাদি)\n"
+                "\U0001f4e4 /upload \u2014 গ্যালারিতে ছবি আপলোড (Drive / ImgBB)\n"
+                "\U0001f4e6 /repo \u2014 GitHub রিপোর ZIP\n"
+                "\U0001f9e9 /extension \u2014 এক্সটেনশনের ZIP\n"
+                "\U0001f4f1 /apk \u2014 Voice Sender APK\n"
+                "\U0001f310 /web \u2014 আপনার ওয়েবসাইট টেলিগ্রামে খোলা\n"
+                "\U0001f5a5 /devices \u2014 লগইন থাকা ডিভাইস, সাইন-আউট\n"
+                "\U0001f512 /lock \u2014 জরুরি অবস্থায় সব ডিভাইস সাইন-আউট\n"
+                "\U0001f4f2 /app \u2014 ড্যাশবোর্ড টেলিগ্রামের ভেতরে\n\n"
+                "\U0001f4ac সাধারণ ভাষাতেও লিখতে পারেন, যেমন: <i>facebook-er code dao</i> বা <i>github 2fa</i>।\n\n"
+                "\U0001f6e1 কার্ড, কোড, ডকুমেন্টের মেসেজ ও আপনার পাঠানো মেসেজ ৩০ সেকেন্ড পর নিজে মুছে যায়। "
+                "এই বট শুধু আপনার জন্য, অন্য কেউ ব্যবহার করতে পারবে না।")
+        _tg_call("sendMessage", {"chat_id": TELEGRAM_CHAT_ID, "text": text, "parse_mode": "HTML",
+                                 "disable_web_page_preview": True})
+    except Exception as e:
+        print("[TG-HELP] error: " + type(e).__name__)
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -2787,6 +2812,8 @@ def telegram_webhook():
         elif m.group(1) == "extension":
             if _rate_ok("tg-ext", 6, 600):
                 threading.Thread(target=_tg_handle_ext_menu, daemon=True).start()
+        elif m.group(1) in ("start", "help"):
+            threading.Thread(target=_tg_handle_help, daemon=True).start()
         else:
             threading.Thread(target=_tg_handle_code, args=((m.group(2) or "") if m.group(1) == "code" else "",), daemon=True).start()
     elif text and not text.startswith("/") and _ai_ready() and _rate_ok("tg-ai", 10, 60):   # ai_tg_v1
