@@ -2700,22 +2700,22 @@ def _tg_user_del(mid):
 def _tg_handle_help():
     try:
         text = ("\U0001f916 <b>OTP Inbox Bot</b>\n"
-                "আপনার ব্যক্তিগত সহকারী। যা যা করতে পারে:\n\n"
-                "\U0001f4e7 /code \u2014 Gmail-এর OTP কোড\n"
-                "\U0001f510 /2fa \u2014 2FA (Authenticator) কোড\n"
-                "\U0001f4b3 /card \u2014 কার্ডের তথ্য\n"
-                "\U0001f4c4 /doc \u2014 ডকুমেন্ট (CV, Passport ইত্যাদি)\n"
-                "\U0001f4e4 /upload \u2014 গ্যালারিতে ছবি আপলোড (Drive / ImgBB)\n"
-                "\U0001f4e6 /repo \u2014 GitHub রিপোর ZIP\n"
-                "\U0001f9e9 /extension \u2014 এক্সটেনশনের ZIP\n"
+                "My personal assistant. What it can do:\n\n"
+                "\U0001f4e7 /code \u2014 Gmail OTP codes\n"
+                "\U0001f510 /2fa \u2014 2FA (Authenticator) codes\n"
+                "\U0001f4b3 /card \u2014 Card details\n"
+                "\U0001f4c4 /doc \u2014 Documents (CV, Passport, etc.)\n"
+                "\U0001f4e4 /upload \u2014 Upload photos to the gallery (Drive / ImgBB)\n"
+                "\U0001f4e6 /repo \u2014 GitHub repo ZIP\n"
+                "\U0001f9e9 /extension \u2014 Extension ZIP\n"
                 "\U0001f4f1 /apk \u2014 Voice Sender APK\n"
-                "\U0001f310 /web \u2014 আপনার ওয়েবসাইট টেলিগ্রামে খোলা\n"
-                "\U0001f5a5 /devices \u2014 লগইন থাকা ডিভাইস, সাইন-আউট\n"
-                "\U0001f512 /lock \u2014 জরুরি অবস্থায় সব ডিভাইস সাইন-আউট\n"
-                "\U0001f4f2 /app \u2014 ড্যাশবোর্ড টেলিগ্রামের ভেতরে\n\n"
-                "\U0001f4ac সাধারণ ভাষাতেও লিখতে পারেন, যেমন: <i>facebook-er code dao</i> বা <i>github 2fa</i>।\n\n"
-                "\U0001f6e1 কার্ড, কোড, ডকুমেন্টের মেসেজ ও আপনার পাঠানো মেসেজ ৩০ সেকেন্ড পর নিজে মুছে যায়। "
-                "এই বট শুধু আপনার জন্য, অন্য কেউ ব্যবহার করতে পারবে না।")
+                "\U0001f310 /web \u2014 Open my websites inside Telegram\n"
+                "\U0001f5a5 /devices \u2014 Logged-in devices, sign out\n"
+                "\U0001f512 /lock \u2014 Emergency sign-out of all devices\n"
+                "\U0001f4f2 /app \u2014 Dashboard inside Telegram\n\n"
+                "\U0001f4ac You can also type normally, e.g. <i>facebook code</i> or <i>github 2fa</i>.\n\n"
+                "\U0001f6e1 Cards, codes, documents and your own messages auto-delete after 30 seconds.\n"
+                "This bot works only for Tonir Shaik.")
         _tg_call("sendMessage", {"chat_id": TELEGRAM_CHAT_ID, "text": text, "parse_mode": "HTML",
                                  "disable_web_page_preview": True})
     except Exception as e:
@@ -3015,18 +3015,19 @@ def _tg_register_webhook():
                 print("[TG-CMD] menu set")
                 try:
                     _tg_call("setMyDescription", {"description":
-                        "\U0001f916 আমার ব্যক্তিগত সহকারী বট। যা যা করতে পারে:\n\n"
-                        "\U0001f4e7 /code \u2014 Gmail OTP কোড\n"
-                        "\U0001f510 /2fa \u2014 2FA কোড\n"
-                        "\U0001f4b3 /card \u2014 কার্ডের তথ্য\n"
-                        "\U0001f4c4 /doc \u2014 ডকুমেন্ট\n"
-                        "\U0001f4e4 /upload \u2014 গ্যালারিতে ছবি আপলোড\n"
-                        "\U0001f4e6 /repo \u2014 GitHub রিপোর ZIP\n"
-                        "\U0001f310 /web \u2014 ওয়েবসাইট খোলা\n"
-                        "\U0001f5a5 /devices \u2014 লগইন থাকা ডিভাইস\n"
-                        "\U0001f512 /lock \u2014 সব ডিভাইস সাইন-আউট\n\n"
-                        "\U0001f6e1 মেসেজ ৩০ সেকেন্ডে মুছে যায়। শুধু মালিকের জন্য।"})
-                    _tg_call("setMyShortDescription", {"short_description": "Gmail OTP, 2FA, কার্ড, ডকুমেন্ট ও গ্যালারি \u2014 আপনার ব্যক্তিগত বট।"})
+                        "\U0001f916 My personal assistant bot. What it can do:\n\n"
+                        "\U0001f4e7 /code \u2014 Gmail OTP codes\n"
+                        "\U0001f510 /2fa \u2014 2FA codes\n"
+                        "\U0001f4b3 /card \u2014 Card details\n"
+                        "\U0001f4c4 /doc \u2014 Documents\n"
+                        "\U0001f4e4 /upload \u2014 Upload photos to the gallery\n"
+                        "\U0001f4e6 /repo \u2014 GitHub repo ZIP\n"
+                        "\U0001f310 /web \u2014 Open my websites\n"
+                        "\U0001f5a5 /devices \u2014 Logged-in devices\n"
+                        "\U0001f512 /lock \u2014 Sign out all devices\n\n"
+                        "\U0001f6e1 Messages auto-delete after 30 seconds.\n"
+                        "This bot works only for Tonir Shaik."})
+                    _tg_call("setMyShortDescription", {"short_description": "Gmail OTP, 2FA, cards, documents and gallery \u2014 a personal bot for Tonir Shaik."})
                     print("[TG-CMD] description set")
                 except Exception as e3:
                     print("[TG-CMD] description failed: " + type(e3).__name__)
