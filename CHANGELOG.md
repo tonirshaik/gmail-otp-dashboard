@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.131.4 - 2026-12-05 (patch)
+- fix: /medicine remove interaction from dose, add side-effects summary
+
 ## v1.131.3 - 2026-12-05 (patch)
 - fix: /medicine always load Bangla page
 
