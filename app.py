@@ -2473,17 +2473,20 @@ def _tg_photo_router(msg):
     except Exception as e:
         print("[TG-UPLOAD] photo error: " + type(e).__name__)
 
+IMGBB_PROXY = "https://tonir-image-proxy.tonirshaik.workers.dev/imgbb-upload"
+
 def _tg_imgbb_upload(data):
     import urllib.request
-    import urllib.parse
     import urllib.error
     key = os.environ.get("IMGBB_API_KEY", "").strip()
+    pw = os.environ.get("GALLERY_PASSWORD", "").strip()
     if not key:
         return None, None, "IMGBB_API_KEY not set"
-    body = urllib.parse.urlencode({"key": key, "image": base64.b64encode(data).decode("ascii")}).encode("utf-8")
-    req = urllib.request.Request("https://api.imgbb.com/1/upload", data=body, headers={  # imgbb_ua_v1
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-        "Accept": "application/json, text/plain, */*", "Origin": "https://tonirshaik.online", "Referer": "https://tonirshaik.online/"})
+    if not pw:
+        return None, None, "GALLERY_PASSWORD not set"
+    body = json.dumps({"password": pw, "key": key, "image": base64.b64encode(data).decode("ascii")}).encode("utf-8")
+    req = urllib.request.Request(IMGBB_PROXY, data=body,
+                                 headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0 (otp-dashboard)"})
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
             res = json.loads(r.read().decode("utf-8"))
@@ -2496,8 +2499,9 @@ def _tg_imgbb_upload(data):
     if res.get("success") and d.get("url"):
         thumb = (d.get("thumb") or {}).get("url") or (d.get("medium") or {}).get("url") or d["url"]
         return d["url"], thumb, ""
-    msg = ((res or {}).get("error") or {})
-    msg = msg.get("message") if isinstance(msg, dict) else msg
+    msg = (res or {}).get("error")
+    if isinstance(msg, dict):
+        msg = msg.get("message")
     return None, None, "ImgBB: " + str(msg or "upload failed")[:130]
 
 def _tg_gallery_send(f, names, dest="drive"):
