@@ -1728,6 +1728,7 @@ def notify_push(item):
             print("[TELEGRAM] skipped: already notified")
             return
         _notified[key] = now
+    _stat_add("code", item.get("service") or item.get("sender") or "?")   # tg_stats_v1
     try:
         _flood_check(item)   # flood_v1
     except Exception as e:
@@ -3346,6 +3347,56 @@ def _tg_handle_weather():
         print("[TG-WEATHER] error: " + type(e).__name__)
         _tg_reply("আবহাওয়া আনা গেল না। একটু পরে আবার চেষ্টা করুন।")
 
+# tg_stats_v1: /stats -> আজ ও ৭ দিনে কয়টা কোড এলো, কোন সার্ভিস বেশি, কয়বার লগইন। শুধু সংখ্যা ও সার্ভিসের নাম রাখে, কোড রাখে না।
+STAT_KEEP_DAYS = 8
+
+def _stat_add(kind, svc=""):
+    try:
+        if prefs_collection is None:
+            return
+        prefs_collection.insert_one({"_id": "st:" + uuid.uuid4().hex, "k": str(kind)[:12],
+                                     "s": str(svc or "")[:40], "at": time.time()})
+    except Exception as e:
+        print("[STATS] save failed: " + type(e).__name__)
+
+def _tg_handle_stats():
+    try:
+        if prefs_collection is None:
+            _tg_reply("Database not connected.")
+            return
+        now = time.time()
+        try:
+            prefs_collection.delete_many({"_id": {"$regex": "^st:"}, "at": {"$lt": now - STAT_KEEP_DAYS * 86400}})
+        except Exception:
+            pass
+        today0 = datetime.now(ZoneInfo("Asia/Dhaka")).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        week0 = now - 7 * 86400
+        docs = list(prefs_collection.find({"_id": {"$regex": "^st:"}, "at": {"$gte": week0}}, {"k": 1, "s": 1, "at": 1}))
+        def cnt(kinds, since):
+            return sum(1 for d in docs if d.get("k") in kinds and d.get("at", 0) >= since)
+        svc_today, svc_week = {}, {}
+        for d in docs:
+            if d.get("k") != "code":
+                continue
+            n = str(d.get("s") or "?")
+            svc_week[n] = svc_week.get(n, 0) + 1
+            if d.get("at", 0) >= today0:
+                svc_today[n] = svc_today.get(n, 0) + 1
+        def top(dct):
+            items = sorted(dct.items(), key=lambda x: -x[1])[:5]
+            return ", ".join("%s %d" % (html_lib.escape(n), c) for n, c in items) or "\u2014"
+        lines = ["\U0001f4ca <b>বটের হিসাব</b>", "",
+                 "\U0001f4e7 কোড এসেছে: <b>%d</b> (৭ দিনে %d)" % (cnt(("code",), today0), cnt(("code",), week0)),
+                 "\U0001f3c6 আজ বেশি: " + top(svc_today),
+                 "\U0001f3c6 ৭ দিনে বেশি: " + top(svc_week), "",
+                 "\u2705 লগইন সফল: <b>%d</b> (৭ দিনে %d)" % (cnt(("ok", "ok_pk"), today0), cnt(("ok", "ok_pk"), week0)),
+                 "\u26a0 ভুল পাসওয়ার্ড: <b>%d</b> (৭ দিনে %d)" % (cnt(("fail",), today0), cnt(("fail",), week0)),
+                 "\U0001f6a8 লগইন লক: <b>%d</b> (৭ দিনে %d)" % (cnt(("lock",), today0), cnt(("lock",), week0))]
+        _tg_reply("\n".join(lines))
+    except Exception as e:
+        print("[TG-STATS] error: " + type(e).__name__)
+        _tg_reply("হিসাব আনা গেল না। আবার চেষ্টা করুন।")
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -3422,7 +3473,7 @@ def telegram_webhook():
         return jsonify({"ok": True})
     if text and not text.startswith("/") and _tg_upload_text(text):
         return jsonify({"ok": True})
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|stats|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -3451,6 +3502,8 @@ def telegram_webhook():
             threading.Thread(target=_tg_handle_remind, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
         elif m.group(1) == "todo":
             threading.Thread(target=_tg_handle_todo, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
+        elif m.group(1) == "stats":
+            threading.Thread(target=_tg_handle_stats, daemon=True).start()
         elif m.group(1) == "weather":
             if _rate_ok("tg-weather", 10, 60):
                 threading.Thread(target=_tg_handle_weather, daemon=True).start()
@@ -3666,6 +3719,7 @@ def _tg_register_webhook():
                     {"command": "remind", "description": "\u23f0 Set a reminder"},
                     {"command": "todo", "description": "\u2705 Kajer talika (to-do)"},
                     {"command": "weather", "description": "\U0001f326 Abohawa (Faridpur)"},
+                    {"command": "stats", "description": "\U0001f4ca Bot-er hisab (code / login)"},
                     {"command": "hisab", "description": "\U0001f4d2 Baki-r khata (pabo / debo)"},
                     {"command": "extension", "description": "\U0001f9e9 Extension ZIP file"},
                 ]
@@ -4385,6 +4439,7 @@ def _geo_country(ip):
 
 def _login_alert(kind):
     """login_alert_v1: login / vul password / lock hole Telegram-e sathe sathe jani dey."""
+    _stat_add(kind)   # tg_stats_v1
     if not telegram_ready():
         return
     try:
