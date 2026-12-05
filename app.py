@@ -3778,6 +3778,148 @@ def _tg_handle_bill_old(arg):
         print("[TG-BILL] error: " + type(e).__name__)
         _tg_reply("হিসাব করা গেল না। একটু পরে আবার চেষ্টা করুন।")
 
+# tg_billphoto_v1: ছবি পাঠিয়ে ক্যাপশনে /bill লিখলে ছবি থেকে ওষুধের নাম পড়ে (OCR.space ফ্রি) মোট দাম বলে
+_BILL_STOP = set("tablet tablets capsule capsules syrup suspension injection drops drop cream ointment gel film coated modified release extended inn bp usp batch exp mfg date price retail pharma pharmaceuticals pharmaceutical limited ltd plc each contains contain store keep dry place below made bangladesh manufactured for registered mrp the and with from only not use see leaflet extra plus forte one rapid extend duo power max".split())
+_BILL_SUFFIX = {"extra", "plus", "forte", "one", "rapid", "extend", "duo", "power", "max"}
+
+def _ocr_space(data):
+    import urllib.request
+    import urllib.parse
+    key = os.environ.get("OCR_SPACE_KEY", "").strip()
+    if not key:
+        return None, "key"
+    body = urllib.parse.urlencode({
+        "apikey": key,
+        "base64Image": "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii"),
+        "language": "eng", "OCREngine": "2", "scale": "true", "isOverlayRequired": "false",
+    }).encode("utf-8")
+    req = urllib.request.Request("https://api.ocr.space/parse/image", data=body,
+                                 headers={"Content-Type": "application/x-www-form-urlencoded", "User-Agent": "otp-dashboard"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        res = json.loads(r.read().decode("utf-8"))
+    if res.get("IsErroredOnProcessing"):
+        em = res.get("ErrorMessage")
+        em = em[0] if isinstance(em, list) and em else str(em or "")
+        return None, em[:100]
+    txt = "\n".join(str(p.get("ParsedText") or "") for p in (res.get("ParsedResults") or []))
+    return txt, ""
+
+def _bill_candidates(text):
+    uni, bi = [], []
+    for ln in str(text or "").splitlines():
+        low = [t.lower() for t in re.findall(r"[A-Za-z]{3,}", ln)]
+        for i, t in enumerate(low):
+            if t in _BILL_STOP:
+                continue
+            if len(t) >= 4 and t not in uni:
+                uni.append(t)
+            if i + 1 < len(low) and low[i + 1] in _BILL_SUFFIX:
+                b = t + " " + low[i + 1]
+                if b not in bi:
+                    bi.append(b)
+    return (bi + uni)[:20]
+
+def _bill_probe(tok):
+    from urllib.parse import quote
+    final, html = _med_http("https://medex.com.bd/search?search=" + quote(tok))
+    if re.search(r"/brands/\d+/", final):
+        m = re.search(r"(?is)<h1[^>]*>(.*?)</h1>", html)
+        found = [("0", final, _clean_anchor(m.group(1)) if m else tok)]
+    else:
+        found = _med_search_links(html)
+    good = [f for f in found if f[2].lower().startswith(tok)]
+    if not good:
+        return None
+    pick = _med_pick(good, tok)
+    h2 = html if pick[1] == final else _med_http(pick[1])[1]
+    pr = _med_price_of(h2)
+    return {"tok": tok, "label": pick[2], "url": pick[1], "price": pr[0] if pr else None, "unit": pr[1] if pr else ""}
+
+def _bill_probe_safe(tok):
+    try:
+        return _bill_probe(tok)
+    except Exception as e:
+        print("[TG-BILLPHOTO] probe error: " + type(e).__name__)
+        return None
+
+def _tg_handle_bill_photo(msg):
+    st = None
+    try:
+        import urllib.request
+        import concurrent.futures as _cf
+        photos = sorted(msg.get("photo") or [], key=lambda p: int(p.get("file_size") or 0))
+        if not photos:
+            return
+        small = [p for p in photos if int(p.get("file_size") or 0) <= 1000000]
+        ph = small[-1] if small else photos[0]
+        try:
+            r0 = _tg_call("sendMessage", {"chat_id": TELEGRAM_CHAT_ID, "text": "\u23f3 ছবি পড়ছি..."})
+            st = (r0.get("result") or {}).get("message_id")
+        except Exception:
+            st = None
+        info = _tg_call("getFile", {"file_id": ph.get("file_id")})
+        fpath = (info.get("result") or {}).get("file_path")
+        if not fpath:
+            _tg_del_msg(st)
+            _tg_reply("ছবি পড়া গেল না। আবার পাঠান।")
+            return
+        furl = "https://api.telegram.org/file/bot" + TELEGRAM_BOT_TOKEN + "/" + fpath
+        with urllib.request.urlopen(urllib.request.Request(furl, headers={"User-Agent": "otp-dashboard"}), timeout=60) as r:
+            data = r.read(2000001)
+        if not data or len(data) > 1000000:
+            _tg_del_msg(st)
+            _tg_reply("ছবি অনেক বড় (১ MB-র বেশি)। ছোট করে বা আবার তুলে পাঠান।")
+            return
+        text, err = _ocr_space(data)
+        if text is None:
+            _tg_del_msg(st)
+            if err == "key":
+                _tg_reply("OCR_SPACE_KEY বসানো হয়নি। Render Environment-এ ফ্রি চাবি দিন।")
+            else:
+                _tg_reply("ছবি পড়া গেল না: " + html_lib.escape(err))
+            return
+        probes = _bill_candidates(text)
+        if not probes:
+            _tg_del_msg(st)
+            _tg_reply("ছবি থেকে কোনো ওষুধের নাম পাওয়া গেল না। কাছ থেকে, ভালো আলোয় তুলে আবার পাঠান।")
+            return
+        with _cf.ThreadPoolExecutor(max_workers=5) as pool:
+            res = [x for x in pool.map(_bill_probe_safe, probes) if x]
+        covered = set()
+        for x in res:
+            if " " in x["tok"]:
+                covered.update(x["tok"].split())
+        out, seen = [], set()
+        for x in res:
+            if " " not in x["tok"] and x["tok"] in covered:
+                continue
+            if x["url"] in seen:
+                continue
+            seen.add(x["url"])
+            out.append(x)
+        _tg_del_msg(st)
+        if not out:
+            _tg_reply("ছবি পড়া গেছে কিন্তু MedEx-এ মিল পাওয়া গেল না। নাম হাতে লিখে /bill দিন।")
+            return
+        fm = lambda v: "{:,.2f}".format(v)
+        lines, total, miss = [], 0.0, 0
+        for n, x in enumerate(out, 1):
+            if x["price"] is None:
+                lines.append("%d. <b>%s</b>\n    \u26a0 দাম পাওয়া যায়নি" % (n, html_lib.escape(x["label"])))
+                miss += 1
+            else:
+                total += x["price"]
+                lines.append("%d. <b>%s</b>\n    ৳ %s (%s)" % (n, html_lib.escape(x["label"]), fm(x["price"]), html_lib.escape(x["unit"])))
+        msg_txt = "\U0001f9fe <b>ছবি থেকে হিসাব</b>\n\n" + "\n".join(lines) + "\n\n\U0001f4b0 <b>মোট: ৳ %s</b>" % fm(total)
+        if miss:
+            msg_txt += "\n(যেগুলোর দাম পাওয়া যায়নি সেগুলো বাদে)"
+        msg_txt += "\n\n\u2139 প্রতিটি ১ পাতা ধরা হয়েছে। কোনো ওষুধ বাদ গেলে বা ভুল এলে নামগুলো হাতে লিখে /bill দিন।"
+        _med_send(msg_txt)
+    except Exception as e:
+        print("[TG-BILLPHOTO] error: " + type(e).__name__)
+        _tg_del_msg(st)
+        _tg_reply("ছবি থেকে হিসাব করা গেল না। একটু পরে আবার চেষ্টা করুন।")
+
 def _tg_medicine_show(bid):
     try:
         if not re.fullmatch(r"\d{1,8}", str(bid or "")):
@@ -3867,6 +4009,9 @@ def telegram_webhook():
             _ut.start()
     except Exception:
         pass
+    if msg.get("photo") and re.match(r"^/bill(?:@\w+)?(?:\s|$)", str(msg.get("caption") or "")) and _rate_ok("tg-billphoto", 6, 60):
+        threading.Thread(target=_tg_handle_bill_photo, args=(msg,), daemon=True).start()
+        return jsonify({"ok": True})
     _doc_ = msg.get("document")
     if (msg.get("photo") or (isinstance(_doc_, dict) and str(_doc_.get("mime_type") or "").startswith("image/"))) and _rate_ok("tg-photo", 30, 60):
         threading.Thread(target=_tg_photo_router, args=(msg,), daemon=True).start()
