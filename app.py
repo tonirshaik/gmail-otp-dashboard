@@ -2473,7 +2473,32 @@ def _tg_photo_router(msg):
     except Exception as e:
         print("[TG-UPLOAD] photo error: " + type(e).__name__)
 
-def _tg_gallery_send(f, names):
+def _tg_imgbb_upload(data):
+    import urllib.request
+    import urllib.parse
+    import urllib.error
+    key = os.environ.get("IMGBB_API_KEY", "").strip()
+    if not key:
+        return None, None, "IMGBB_API_KEY not set"
+    body = urllib.parse.urlencode({"key": key, "image": base64.b64encode(data).decode("ascii")}).encode("utf-8")
+    req = urllib.request.Request("https://api.imgbb.com/1/upload", data=body, headers={"User-Agent": "otp-dashboard"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as he:
+        try:
+            res = json.loads(he.read().decode("utf-8"))
+        except Exception:
+            return None, None, "ImgBB HTTP %s" % he.code
+    d = (res or {}).get("data") or {}
+    if res.get("success") and d.get("url"):
+        thumb = (d.get("thumb") or {}).get("url") or (d.get("medium") or {}).get("url") or d["url"]
+        return d["url"], thumb, ""
+    msg = ((res or {}).get("error") or {})
+    msg = msg.get("message") if isinstance(msg, dict) else msg
+    return None, None, "ImgBB: " + str(msg or "upload failed")[:130]
+
+def _tg_gallery_send(f, names, dest="drive"):
     import urllib.request
     pw = os.environ.get("GALLERY_PASSWORD", "").strip()
     if not pw:
@@ -2487,10 +2512,17 @@ def _tg_gallery_send(f, names):
         data = r.read(TG_PHOTO_MAX + 1)
     if not data or len(data) > TG_PHOTO_MAX:
         return False, "file too big"
-    mime = f.get("mime") or "image/jpeg"
     cat = "group" if len(names) >= 3 else ("dual" if len(names) == 2 else "single")
-    payload = {"password": pw, "image": "data:%s;base64,%s" % (mime, base64.b64encode(data).decode("ascii")),
-               "mimeType": mime, "filename": f.get("name") or "tg.jpg", "caption": ", ".join(names), "cat": cat}
+    if dest == "imgbb":
+        url, thumb, err = _tg_imgbb_upload(data)
+        if not url:
+            return False, err
+        payload = {"password": pw, "action": "addTextLink", "url": url, "thumbUrl": thumb or "",
+                   "names": ", ".join(names), "cat": cat}
+    else:
+        mime = f.get("mime") or "image/jpeg"
+        payload = {"password": pw, "image": "data:%s;base64,%s" % (mime, base64.b64encode(data).decode("ascii")),
+                   "mimeType": mime, "filename": f.get("name") or "tg.jpg", "caption": ", ".join(names), "cat": cat}
     req = urllib.request.Request(GALLERY_API, data=json.dumps(payload).encode("utf-8"),
                                  headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0 (otp-dashboard)"})
     with urllib.request.urlopen(req, timeout=120) as r:
@@ -2540,7 +2572,7 @@ def _tg_upload_finish():
         ok, bad, last_err = 0, 0, ""
         for f in files:
             try:
-                good, err = _tg_gallery_send(f, f.get("names") or [])
+                good, err = _tg_gallery_send(f, f.get("names") or [], d.get("dest") or "drive")
             except Exception as e:
                 good, err = False, type(e).__name__
             if good:
@@ -2609,8 +2641,26 @@ def _tg_upload_cb(action):
             if not files:
                 _tg_reply("আগে ছবি পাঠান।")
                 return
-            r = prefs_collection.update_one({"_id": UPL_ID, "step": "photos"},
-                                            {"$set": {"step": "names", "i": 0, "at": time.time()}})
+            if not os.environ.get("IMGBB_API_KEY", "").strip():
+                nxt = {"step": "names", "i": 0, "dest": "drive", "at": time.time()}
+            else:
+                nxt = {"step": "dest", "at": time.time()}
+            r = prefs_collection.update_one({"_id": UPL_ID, "step": "photos"}, {"$set": nxt})
+            if r.matched_count == 0:
+                return
+            _tg_del_msg(d.get("mid"))
+            if nxt["step"] == "names":
+                _upl_ask(0)
+            else:
+                kb = {"inline_keyboard": [[{"text": "\u2601\ufe0f Google Drive", "callback_data": "u:dd"},
+                                           {"text": "\U0001f5bc ImgBB", "callback_data": "u:di"}],
+                                          [{"text": "\u274c Cancel", "callback_data": "u:cancel"}]]}
+                res = _tg_call("sendMessage", {"chat_id": TELEGRAM_CHAT_ID, "text": "ছবিগুলো কোথায় আপলোড হবে?", "reply_markup": kb})
+                prefs_collection.update_one({"_id": UPL_ID}, {"$set": {"mid": (res.get("result") or {}).get("message_id")}})
+        elif action in ("dd", "di") and step == "dest":
+            dest = "imgbb" if action == "di" else "drive"
+            r = prefs_collection.update_one({"_id": UPL_ID, "step": "dest"},
+                                            {"$set": {"step": "names", "i": 0, "dest": dest, "at": time.time()}})
             if r.matched_count == 0:
                 return
             _tg_del_msg(d.get("mid"))
