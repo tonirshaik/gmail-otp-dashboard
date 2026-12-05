@@ -3015,7 +3015,7 @@ def _tg_register_webhook():
                 print("[TG-CMD] menu set")
                 try:
                     _tg_call("setMyDescription", {"description":
-                        "\U0001f916 আপনার ব্যক্তিগত সহকারী বট। যা যা করতে পারে:\n\n"
+                        "\U0001f916 আমার ব্যক্তিগত সহকারী বট। যা যা করতে পারে:\n\n"
                         "\U0001f4e7 /code \u2014 Gmail OTP কোড\n"
                         "\U0001f510 /2fa \u2014 2FA কোড\n"
                         "\U0001f4b3 /card \u2014 কার্ডের তথ্য\n"
