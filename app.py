@@ -3592,6 +3592,10 @@ def _tg_medicine_show(bid):
             return
         url = _MED_URLS.get(bid) or ("https://medex.com.bd/brands/" + bid)
         final, html = _med_http(_med_bn(url))
+        if not re.search(r"/bn$", urlparse(final).path):
+            mb = re.search(r'href="(https://medex\.com\.bd/brands/\d+/[a-z0-9-]+/bn)', html)
+            if mb:
+                final, html = _med_http(mb.group(1))
         _med_send(_med_format(final, html))
     except Exception as e:
         print("[TG-MED] show error: " + type(e).__name__)
