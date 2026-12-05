@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.121.0 - 2026-12-05 (minor)
+- feat: english bot description and help, owner note
+
 ## v1.120.1 - 2026-12-05 (patch)
 - fix: bot description wording
 
