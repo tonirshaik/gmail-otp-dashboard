@@ -3059,6 +3059,147 @@ def _start_reminders():
     threading.Thread(target=_rem_loop, daemon=True).start()
     print("[REMIND] চালু")
 
+# tg_hisab_v1: /hisab -> বাকির খাতা। পাবো / দেবো / পেলাম / দিলাম। তথ্য এনক্রিপ্টেড ডাটাবেসে।
+HS_MAX = 500
+_HS_DIRS = (("পেলাম", -1), ("দিলাম", 1), ("পাবো", 1), ("পাব", 1), ("পাওনা", 1),
+            ("দিতে হবে", -1), ("দেবো", -1), ("দিবো", -1), ("দিব", -1), ("দেব", -1), ("দেনা", -1),
+            ("pelam", -1), ("dilam", 1), ("pabo", 1), ("debo", -1))
+_HS_HELP = ("উদাহরণ:\n"
+            "<code>/hisab রহিম 2000 পাবো</code> (আমি পাবো)\n"
+            "<code>/hisab করিম 500 দেবো</code> (আমি দেবো)\n"
+            "<code>/hisab রহিম 1000 পেলাম</code> (সে দিয়েছে)\n"
+            "<code>/hisab করিম 500 দিলাম</code> (আমি দিয়েছি)\n\n"
+            "<code>/hisab</code> একা লিখলে পুরো খাতা দেখাবে।")
+
+def _hs_parse(arg):
+    s = str(arg or "").translate(_BN)
+    low = s.lower()
+    sign = None
+    for w, sg in _HS_DIRS:
+        i = low.find(w)
+        if i >= 0:
+            sign = sg
+            s = s[:i] + " " + s[i + len(w):]
+            break
+    if sign is None:
+        return None
+    m = re.search(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?!\d)", s)
+    if not m:
+        return None
+    amount = float(m.group(1).replace(",", "") + (m.group(2) or ""))
+    if amount <= 0 or amount > 1e9:
+        return None
+    name = s[:m.start()] + " " + s[m.end():]
+    name = re.sub(r"(?i)টাকা|taka|\btk\b", " ", name)
+    name = re.sub(r"\s+", " ", name).strip(" ,.-:;")[:40]
+    if not name:
+        return None
+    return name, amount * sign
+
+def _hs_fmt(x):
+    x = abs(x)
+    return "{:,}".format(int(x)) if x == int(x) else "{:,.2f}".format(x)
+
+def _hs_key(name):
+    return hashlib.sha1(name.lower().encode("utf-8")).hexdigest()[:10]
+
+def _hs_all():
+    docs = list(prefs_collection.find({"_id": {"$regex": "^hs:"}}).sort("at", 1).limit(HS_MAX))
+    out = []
+    for d in docs:
+        try:
+            p = json.loads(_totp_fernet.decrypt(d["enc"].encode()).decode())
+            if p.get("i") != str(d["_id"])[3:]:
+                continue
+            out.append((d["_id"], str(p["n"]), float(p["a"])))
+        except Exception:
+            continue
+    return out
+
+def _hs_summary(note=""):
+    people = {}
+    for _i, n, a in _hs_all():
+        e = people.setdefault(n.lower(), [n, 0.0])
+        e[1] = round(e[1] + a, 2)
+    items = [v for v in people.values() if v[1] != 0]
+    items.sort(key=lambda v: -abs(v[1]))
+    if not items:
+        _tg_reply(note + "\U0001f4d2 খাতা খালি।\n\n" + _HS_HELP)
+        return
+    pab = sum(v[1] for v in items if v[1] > 0)
+    deb = -sum(v[1] for v in items if v[1] < 0)
+    net = round(pab - deb, 2)
+    lines, rows = [], []
+    for n, v in items[:30]:
+        lines.append("\U0001f464 <b>%s</b> \u2014 %s %s" % (html_lib.escape(n), "পাবো" if v > 0 else "দেবো", _hs_fmt(v)))
+        rows.append([{"text": ("\u2705 " + n + " \u2014 মিটে গেছে")[:40], "callback_data": "hd:" + _hs_key(n)}])
+    tail = ("\n\n\U0001f4b0 মোট পাবো: <b>%s</b>\n\U0001f4b8 মোট দেবো: <b>%s</b>\n\U0001f4ca নিট %s: <b>%s</b>"
+            % (_hs_fmt(pab), _hs_fmt(deb), "পাবো" if net >= 0 else "দেবো", _hs_fmt(net)))
+    _tg_reply(note + "\U0001f4d2 <b>বাকির খাতা</b>\n\n" + "\n".join(lines) + tail, {"inline_keyboard": rows})
+
+def _tg_handle_hisab(arg, mid):
+    try:
+        if _totp_fernet is None or prefs_collection is None:
+            _tg_reply("Hisab is not set up on the server.")
+            return
+        arg = str(arg or "").strip()
+        if not arg:
+            _hs_summary()
+            return
+        if mid:
+            try:
+                _tg_call("deleteMessage", {"chat_id": TELEGRAM_CHAT_ID, "message_id": mid})
+            except Exception:
+                pass
+        r = _hs_parse(arg)
+        if not r:
+            _tg_reply("বুঝতে পারিনি। নাম, অংক আর পাবো/দেবো লিখুন।\n\n" + _HS_HELP)
+            return
+        if prefs_collection.count_documents({"_id": {"$regex": "^hs:"}}) >= HS_MAX:
+            _tg_reply("খাতা ভরে গেছে (max %d)। কিছু মিটিয়ে ফেলুন।" % HS_MAX)
+            return
+        name, amt = r
+        hid = uuid.uuid4().hex
+        blob = _totp_fernet.encrypt(json.dumps({"i": hid, "n": name, "a": amt}).encode()).decode()
+        prefs_collection.update_one({"_id": "hs:" + hid}, {"$set": {"enc": blob, "at": time.time()}}, upsert=True)
+        _hs_summary("\u2705 সেভ: <b>%s</b> \u2014 %s %s\n(আপনার মেসেজ মুছে গেছে)\n\n" % (
+            html_lib.escape(name), "পাবো" if amt > 0 else "দেবো", _hs_fmt(amt)))
+    except Exception as e:
+        print("[TG-HISAB] error: " + type(e).__name__)
+        _tg_reply("Could not save. Try again.")
+
+def _hs_ids_for(k):
+    ids, name = [], ""
+    for _id, n, _a in _hs_all():
+        if _hs_key(n) == k:
+            ids.append(_id)
+            name = n
+    return ids, name
+
+def _hs_del_ask(k):
+    if not re.fullmatch(r"[0-9a-f]{10}", str(k or "")):
+        return
+    ids, name = _hs_ids_for(k)
+    if not ids:
+        _tg_reply("খাতায় পাওয়া যায়নি।")
+        return
+    _tg_reply("<b>%s</b>-এর সব হিসাব (%d টি) মুছে ফেলবেন?" % (html_lib.escape(name), len(ids)),
+              {"inline_keyboard": [[{"text": "\u2705 হ্যাঁ, মুছুন", "callback_data": "hy:" + k},
+                                    {"text": "\u274c না", "callback_data": "nn:0"}]]})
+
+def _hs_del_do(k):
+    try:
+        if prefs_collection is None or not re.fullmatch(r"[0-9a-f]{10}", str(k or "")):
+            return
+        ids, name = _hs_ids_for(k)
+        if not ids:
+            _tg_reply("আগেই মোছা হয়েছে।")
+            return
+        prefs_collection.delete_many({"_id": {"$in": ids}})
+        _hs_summary("\U0001f5d1 <b>%s</b> মিটে গেছে।\n\n" % html_lib.escape(name))
+    except Exception as e:
+        print("[TG-HISAB] delete error: " + type(e).__name__)
+
 def _tg_handle_callback(cb_id, data):
     try:
         if cb_id:
@@ -3091,6 +3232,10 @@ def _tg_handle_callback(cb_id, data):
         _tg_note_del(data[3:])
     elif data.startswith("rd:"):
         _rem_delete(data[3:])
+    elif data.startswith("hd:"):
+        _hs_del_ask(data[3:])
+    elif data.startswith("hy:"):
+        _hs_del_do(data[3:])
 
 @app.route('/api/telegram/webhook', methods=['POST'])
 def telegram_webhook():
@@ -3127,7 +3272,7 @@ def telegram_webhook():
         return jsonify({"ok": True})
     if text and not text.startswith("/") and _tg_upload_text(text):
         return jsonify({"ok": True})
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -3154,6 +3299,8 @@ def telegram_webhook():
             threading.Thread(target=_tg_handle_note, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
         elif m.group(1) == "remind":
             threading.Thread(target=_tg_handle_remind, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
+        elif m.group(1) == "hisab":
+            threading.Thread(target=_tg_handle_hisab, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
         elif m.group(1) == "addcard":
             threading.Thread(target=_tg_handle_card_add, args=((m.group(2) or ""), msg.get("message_id")), daemon=True).start()
         elif m.group(1) == "apk":
@@ -3362,6 +3509,7 @@ def _tg_register_webhook():
                     {"command": "web", "description": "\U0001f310 Open my websites"},
                     {"command": "note", "description": "\U0001f4dd Save and find notes"},
                     {"command": "remind", "description": "\u23f0 Set a reminder"},
+                    {"command": "hisab", "description": "\U0001f4d2 Baki-r khata (pabo / debo)"},
                     {"command": "extension", "description": "\U0001f9e9 Extension ZIP file"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
