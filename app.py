@@ -3895,6 +3895,12 @@ def _tg_handle_bill_photo(msg):
             _tg_del_msg(st)
             _tg_reply("ছবি অনেক বড় (১ MB-র বেশি)। ছোট করে বা আবার তুলে পাঠান।")
             return
+        gem = _gemini_read(data) if os.environ.get("GEMINI_API_KEY", "").strip() else None
+        if gem:
+            _tg_del_msg(st)
+            _med_send("\U0001f50d ছবিতে পেয়েছি: " + html_lib.escape(", ".join("%s ×%d" % (n, q) for n, q in gem)))
+            _tg_handle_bill(", ".join("%s x%d" % (n, q) for n, q in gem))
+            return
         text, err = _ocr_space(data)
         if text is None:
             _tg_del_msg(st)
@@ -3948,6 +3954,60 @@ def _tg_handle_bill_photo(msg):
         print("[TG-BILLPHOTO] error: " + type(e).__name__)
         _tg_del_msg(st)
         _tg_reply("ছবি থেকে হিসাব করা গেল না। একটু পরে আবার চেষ্টা করুন।")
+
+# gemini_v1: ছবি থেকে ওষুধের ব্র্যান্ড নাম ও পাতার সংখ্যা পড়ে (Google Gemini ফ্রি)। চাবি: Render Environment-এ GEMINI_API_KEY।
+def _gemini_read(data):
+    import urllib.request
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    model = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-flash-latest"
+    if not key or not re.fullmatch(r"[A-Za-z0-9._-]{3,60}", model):
+        return None
+    prompt = ('This photo shows medicine strips or packs bought in Bangladesh. List every DIFFERENT medicine brand visible. '
+              'Rules: use the BRAND name printed on the pack in English letters (for example Napa Extra, Histacin, Mastel), '
+              'NOT the generic ingredient (never Paracetamol, Caffeine, Chlorpheniramine). '
+              'Do not include strength numbers. If the brand has a variant word like Extra, Plus, Rapid, Extend, keep it. '
+              'packs = how many separate strips or packs of that brand are visible. '
+              'Ignore anything you cannot read clearly. '
+              'Reply ONLY with JSON: {"items":[{"name":"","packs":1}]}')
+    body = json.dumps({
+        "contents": [{"parts": [
+            {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(data).decode("ascii")}},
+            {"text": prompt}]}],
+        "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % model, data=body,
+        headers={"Content-Type": "application/json", "x-goog-api-key": key})
+    try:
+        with urllib.request.urlopen(req, timeout=45) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    except Exception as e:
+        print("[GEMINI] failed: " + type(e).__name__ + (" " + str(getattr(e, "code", "")) if getattr(e, "code", None) else ""))
+        return None
+    try:
+        txt = "".join(p.get("text", "") for c in (res.get("candidates") or [])[:1]
+                      for p in ((c.get("content") or {}).get("parts") or []) if not p.get("thought"))
+        m = re.search(r"\{.*\}", txt, re.S)
+        d = json.loads(m.group(0)) if m else {}
+    except Exception as e:
+        print("[GEMINI] parse failed: " + type(e).__name__)
+        return None
+    out, seen = [], set()
+    for it in (d.get("items") or [])[:12]:
+        if not isinstance(it, dict):
+            continue
+        raw = re.sub(r"[,;\n]+", " ", str(it.get("name") or "")).strip()
+        name = re.sub(r"\s*\d[\d.,]*\s*(?:mg|mcg|ml|gm|g|%)?\b.*$", "", raw, flags=re.I).strip() or raw
+        name = re.sub(r"\s+", " ", name)[:40]
+        if len(name) < 3 or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        try:
+            q = int(it.get("packs") or 1)
+        except (TypeError, ValueError):
+            q = 1
+        out.append((name, max(1, min(q, 20))))
+    return out[:8] or None
 
 def _tg_medicine_show(bid):
     try:
