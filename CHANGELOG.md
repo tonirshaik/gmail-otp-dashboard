@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.131.2 - 2026-12-05 (patch)
+- fix: /medicine list items shown with bullets
+
 ## v1.131.1 - 2026-12-05 (patch)
 - fix: /medicine reply in Bangla (medex /bn page)
 
