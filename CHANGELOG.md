@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.117.1 - 2026-12-05 (patch)
+- fix: imgbb request with browser-like headers
+
 ## v1.117.0 - 2026-12-05 (minor)
 - feat: telegram /upload can choose Drive or ImgBB
 
