@@ -3013,6 +3013,23 @@ def _tg_register_webhook():
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
                 _tg_call("setChatMenuButton", {"chat_id": cid, "menu_button": {"type": "web_app", "text": "Dashboard", "web_app": {"url": ORIGIN.rstrip("/") + "/"}}})
                 print("[TG-CMD] menu set")
+                try:
+                    _tg_call("setMyDescription", {"description":
+                        "\U0001f916 আপনার ব্যক্তিগত সহকারী বট। যা যা করতে পারে:\n\n"
+                        "\U0001f4e7 /code \u2014 Gmail OTP কোড\n"
+                        "\U0001f510 /2fa \u2014 2FA কোড\n"
+                        "\U0001f4b3 /card \u2014 কার্ডের তথ্য\n"
+                        "\U0001f4c4 /doc \u2014 ডকুমেন্ট\n"
+                        "\U0001f4e4 /upload \u2014 গ্যালারিতে ছবি আপলোড\n"
+                        "\U0001f4e6 /repo \u2014 GitHub রিপোর ZIP\n"
+                        "\U0001f310 /web \u2014 ওয়েবসাইট খোলা\n"
+                        "\U0001f5a5 /devices \u2014 লগইন থাকা ডিভাইস\n"
+                        "\U0001f512 /lock \u2014 সব ডিভাইস সাইন-আউট\n\n"
+                        "\U0001f6e1 মেসেজ ৩০ সেকেন্ডে মুছে যায়। শুধু মালিকের জন্য।"})
+                    _tg_call("setMyShortDescription", {"short_description": "Gmail OTP, 2FA, কার্ড, ডকুমেন্ট ও গ্যালারি \u2014 আপনার ব্যক্তিগত বট।"})
+                    print("[TG-CMD] description set")
+                except Exception as e3:
+                    print("[TG-CMD] description failed: " + type(e3).__name__)
             except Exception as e2:
                 print("[TG-CMD] menu failed: " + type(e2).__name__)
         except Exception as e:
