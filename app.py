@@ -3458,16 +3458,26 @@ _MED_HEADS = [("ind", r"Indications"), ("pharm", r"Pharmacology"), ("dose", r"Do
               ("spec", r"Use in Special Populations"), ("over", r"Overdose Effects"),
               ("cls", r"Therapeutic Class"), ("store", r"Storage Conditions"),
               ("chem", r"Chemical Structure"), ("faq", r"Common Questions.*"),
+              ("inter", r"(?:\S{0,2}ষধের|ওষুধের)\s*মিথ\S*"),
               ("ind", r"নির্দেশনা"), ("pharm", r"ফার্মাকোলজি"), ("dose", r"মাত্রা ও সেবনবিধি"),
               ("inter", r"ঔষধের মিথষ্ক্রিয়া"), ("contra", r"প্রতিনির্দেশনা"), ("side", r"পার্শ্ব[ \-]?প্রতিক্রিয়া"),
               ("preg", r"গর্ভাবস্থায় ও স্তন্যদানকালে"), ("prec", r"সতর্কতা"), ("over", r"মাত্রাধিক্যতা"),
               ("cls", r"থেরাপিউটিক ক্লাস"), ("store", r"সংরক্ষণ"), ("chem", r"রাসায়নিক গঠন")]
 
 def _med_send(text, markup=None):
-    p = {"chat_id": TELEGRAM_CHAT_ID, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
-    if markup:
-        p["reply_markup"] = markup
-    _tg_call("sendMessage", p)
+    chunks, cur = [], ""
+    for part in str(text).split("\n\n"):
+        if cur and len(cur) + len(part) + 2 > 3900:
+            chunks.append(cur)
+            cur = part
+        else:
+            cur = (cur + "\n\n" + part) if cur else part
+    chunks.append(cur)
+    for i, ch in enumerate(chunks):
+        p = {"chat_id": TELEGRAM_CHAT_ID, "text": ch, "parse_mode": "HTML", "disable_web_page_preview": True}
+        if markup and i == len(chunks) - 1:
+            p["reply_markup"] = markup
+        _tg_call("sendMessage", p)
 
 def _med_http(url):
     import urllib.request
@@ -3535,9 +3545,17 @@ def _med_format(url, html):
     if secs.get("ind"):
         parts.append("\U0001f4cb <b>কী কাজ করে</b>\n" + esc(_med_cut(secs["ind"], 450)))
     if secs.get("dose"):
-        parts.append("\U0001f552 <b>খাওয়ার নিয়ম</b>\n" + esc(_med_cut(secs["dose"], 1500)))
-    if secs.get("side"):
+        parts.append("\U0001f552 <b>খাওয়ার নিয়ম</b>\n" + esc(_med_cut(secs["dose"], 1300)))
+    if False:  # summary below replaces this
         parts.append("\u26a0 <b>পার্শ্বপ্রতিক্রিয়া</b>\n" + esc(_med_cut(secs["side"], 600)))
+    _sm = []
+    for _k, _lab, _lim in (("contra", "প্রতিনির্দেশনা", 200), ("side", "পার্শ্ব প্রতিক্রিয়া", 300),
+                           ("preg", "গর্ভাবস্থায় ও স্তন্যদানকালে", 250), ("prec", "সতর্কতা", 300),
+                           ("over", "মাত্রাধিক্য", 250)):
+        if secs.get(_k):
+            _sm.append("\u25aa <b>%s:</b> %s" % (_lab, esc(_med_cut(secs[_k], _lim).replace("\n", " "))))
+    if _sm:
+        parts.append("\u26a0 <b>পার্শ্ব প্রতিক্রিয়া ও সতর্কতা (সারাংশ)</b>\n" + "\n".join(_sm))
     parts.append(esc(url))
     parts.append("\u2757 ডাক্তারের পরামর্শ ছাড়া ওষুধ খাবেন না। তথ্য: MedEx, দাম বদলাতে পারে।")
     return "\n\n".join(parts)
