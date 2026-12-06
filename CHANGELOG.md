@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.137.0 - 2026-12-06 (minor)
+- feat: telegram /chat mode (Gemini, remembers context)
+
 ## v1.136.0 - 2026-12-06 (minor)
 - feat: telegram /ask (Gemini, Bangla answers)
 
