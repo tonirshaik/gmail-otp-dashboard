@@ -4072,6 +4072,96 @@ def _tg_handle_ask(arg):
         print("[TG-ASK] error: " + type(e).__name__)
         _tg_reply("উত্তর আনা গেল না। আবার চেষ্টা করুন।")
 
+# tg_chat_v1: /chat -> চ্যাট মোড। মোড চালু থাকলে সরাসরি লিখলেই Gemini (ফ্রি) বাংলায় উত্তর দেয়, আগের কথা মনে রাখে।
+_CHAT = {"on": False, "last": 0.0, "hist": []}
+_CHAT_LOCK = threading.Lock()
+CHAT_IDLE = 600
+CHAT_KEEP = 12
+_CHAT_SYS = ("তুমি একজন সহায়ক। সহজ বাংলায়, ছোট করে (১২০০ অক্ষরের মধ্যে) উত্তর দাও। "
+             "ব্যবহারকারী অন্য ভাষায় লিখলে বা চাইলে সেই ভাষায় দাও। দরকারে ছোট পয়েন্ট ব্যবহার করো, টেবিল নয়। "
+             "স্বাস্থ্য বা ওষুধের প্রশ্নে শেষে এক লাইনে ডাক্তারের পরামর্শ নিতে বলো। "
+             "নিশ্চিত না হলে সেটা স্পষ্ট বলো, আন্দাজে তথ্য বানিও না।")
+
+def _chat_active():
+    if not _CHAT["on"]:
+        return False
+    if time.time() - _CHAT["last"] > CHAT_IDLE:
+        _CHAT["on"] = False
+        _CHAT["hist"] = []
+        return False
+    return True
+
+def _gemini_chat(contents):
+    import urllib.request
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    model = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-flash-latest"
+    if not key or not re.fullmatch(r"[A-Za-z0-9._-]{3,60}", model):
+        return None, "key"
+    body = json.dumps({"systemInstruction": {"parts": [{"text": _CHAT_SYS}]},
+                       "contents": contents,
+                       "generationConfig": {"temperature": 0.5}}).encode("utf-8")
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % model, data=body,
+        headers={"Content-Type": "application/json", "x-goog-api-key": key})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    except Exception as e:
+        code = getattr(e, "code", None)
+        print("[GEMINI-CHAT] failed: " + type(e).__name__ + (" " + str(code) if code else ""))
+        return None, ("limit" if code == 429 else "err")
+    try:
+        txt = "".join(p.get("text", "") for c in (res.get("candidates") or [])[:1]
+                      for p in ((c.get("content") or {}).get("parts") or []) if not p.get("thought")).strip()
+    except Exception:
+        txt = ""
+    return (txt or None), ("" if txt else "empty")
+
+def _tg_handle_chat_toggle():
+    try:
+        if _chat_active():
+            _CHAT["on"] = False
+            _CHAT["hist"] = []
+            _tg_reply("\U0001f4ac চ্যাট মোড বন্ধ। আগের কথা মুছে ফেলা হয়েছে।")
+            return
+        if not os.environ.get("GEMINI_API_KEY", "").strip():
+            _tg_reply("GEMINI_API_KEY বসানো হয়নি। Render Environment-এ চাবি দিন।")
+            return
+        _CHAT["hist"] = []
+        _CHAT["last"] = time.time()
+        _CHAT["on"] = True
+        _tg_reply("\U0001f4ac <b>চ্যাট মোড চালু।</b> এখন সরাসরি লিখুন।\nবন্ধ করতে আবার /chat দিন। ১০ মিনিট কিছু না লিখলে নিজে বন্ধ হবে।\n(এই মোডে facebook code dao ধরনের লেখাও প্রশ্ন ধরা হবে; /code, /2fa আগের মতোই চলবে।)")
+    except Exception as e:
+        print("[TG-CHAT] toggle error: " + type(e).__name__)
+
+def _tg_handle_chat(text):
+    try:
+        q = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", str(text or "")).strip()[:1500]
+        if not q:
+            return
+        with _CHAT_LOCK:
+            if not _chat_active():
+                return
+            try:
+                _tg_call("sendChatAction", {"chat_id": TELEGRAM_CHAT_ID, "action": "typing"})
+            except Exception:
+                pass
+            hist = list(_CHAT["hist"])
+            umsg = {"role": "user", "parts": [{"text": q}]}
+            txt, err = _gemini_chat(hist + [umsg])
+            if not txt:
+                if err == "limit":
+                    _tg_reply("আজকের ফ্রি সীমা শেষ বা অনেক দ্রুত পাঠানো হয়েছে। একটু পরে আবার লিখুন।")
+                else:
+                    _tg_reply("উত্তর আনা গেল না। আবার লিখুন।")
+                return
+            _CHAT["hist"] = (hist + [umsg, {"role": "model", "parts": [{"text": txt[:1500]}]}])[-CHAT_KEEP:]
+            _CHAT["last"] = time.time()
+        _med_send(_ask_html(txt[:3500]))
+    except Exception as e:
+        print("[TG-CHAT] error: " + type(e).__name__)
+        _tg_reply("উত্তর আনা গেল না। আবার লিখুন।")
+
 def _tg_medicine_show(bid):
     try:
         if not re.fullmatch(r"\d{1,8}", str(bid or "")):
@@ -4170,7 +4260,12 @@ def telegram_webhook():
         return jsonify({"ok": True})
     if text and not text.startswith("/") and _tg_upload_text(text):
         return jsonify({"ok": True})
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|stats|song|medicine|med|bill|ask|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    if text and not text.startswith("/") and _chat_active():
+        if _rate_ok("tg-chat", 20, 60):
+            _CHAT["last"] = time.time()
+            threading.Thread(target=_tg_handle_chat, args=(text,), daemon=True).start()
+        return jsonify({"ok": True})
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|stats|song|medicine|med|bill|ask|chat|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -4214,6 +4309,8 @@ def telegram_webhook():
         elif m.group(1) == "extension":
             if _rate_ok("tg-ext", 6, 600):
                 threading.Thread(target=_tg_handle_ext_menu, daemon=True).start()
+        elif m.group(1) == "chat":
+            threading.Thread(target=_tg_handle_chat_toggle, daemon=True).start()
         elif m.group(1) == "ask":
             if _rate_ok("tg-ask", 8, 60):
                 threading.Thread(target=_tg_handle_ask, args=((m.group(2) or ""),), daemon=True).start()
@@ -4435,6 +4532,7 @@ def _tg_register_webhook():
                     {"command": "medicine", "description": "\U0001f48a Medicine info (price, dose)"},
                     {"command": "bill", "description": "\U0001f9fe Medicine bill (total price)"},
                     {"command": "ask", "description": "\U0001f4ac Ask anything (Bangla answer)"},
+                    {"command": "chat", "description": "\U0001f4ac Chat mode on/off"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
                 _tg_call("setChatMenuButton", {"chat_id": cid, "menu_button": {"type": "web_app", "text": "Dashboard", "web_app": {"url": ORIGIN.rstrip("/") + "/"}}})
