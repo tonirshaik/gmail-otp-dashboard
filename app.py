@@ -4349,7 +4349,7 @@ def telegram_webhook():
             _CHAT["last"] = time.time()
             threading.Thread(target=_tg_handle_chat, args=(text,), daemon=True).start()
         return jsonify({"ok": True})
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|stats|song|medicine|med|bill|ask|chat|scan|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|stats|song|medicine|med|bill|ask|chat|scan|backup|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -4409,6 +4409,9 @@ def telegram_webhook():
         elif m.group(1) == "song":
             if _rate_ok("tg-song", 10, 60):
                 threading.Thread(target=_tg_handle_song, args=((m.group(2) or ""),), daemon=True).start()
+        elif m.group(1) == "backup":
+            if _rate_ok("tg-backup", 3, 600):
+                threading.Thread(target=_tg_handle_backup, daemon=True).start()
         elif m.group(1) == "start":
             pass
         elif m.group(1) == "help":
@@ -4620,6 +4623,7 @@ def _tg_register_webhook():
                     {"command": "ask", "description": "\U0001f4ac Ask anything (Bangla answer)"},
                     {"command": "chat", "description": "\U0001f4ac Chat mode on/off"},
                     {"command": "scan", "description": "\U0001f4f7 Ask about a photo"},
+                    {"command": "backup", "description": "\U0001f4be Backup now (encrypted file)"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
                 _tg_call("setChatMenuButton", {"chat_id": cid, "menu_button": {"type": "web_app", "text": "Dashboard", "web_app": {"url": ORIGIN.rstrip("/") + "/"}}})
@@ -7550,7 +7554,7 @@ def _tg_send_file(filename, data, caption, auto_delete=False):
             _telegram_schedule_delete(mid, caption, None, True)
     return res.get("ok") is True
 
-def _auto_backup_run():
+def _auto_backup_run(manual=False):
     docs = list(accounts_collection.find({}, {'_id': 0, 'email': 1, 'password': 1}))
     accounts = []
     for d in docs:
@@ -7567,8 +7571,23 @@ def _auto_backup_run():
     blob = {"v": 1, "kdf": "pbkdf2-sha256", "iter": BACKUP_KDF_ITER,
             "salt": base64.b64encode(salt).decode(), "data": token}
     name = "otp-backup-%s.otpbak" % datetime.now(ZoneInfo("Asia/Dhaka")).strftime("%Y%m%d-%H%M")
-    caption = "Weekly encrypted backup - %d Gmail, %d 2FA" % (len(accounts), len(totp_out) + len(svc_out))
+    caption = ("Manual" if manual else "Weekly") + " encrypted backup - %d Gmail, %d 2FA" % (len(accounts), len(totp_out) + len(svc_out))
     return _tg_send_file(name, json.dumps(blob).encode("utf-8"), caption)
+
+# tg_backup_v1: /backup -> ekhoni encrypted backup file Telegram-e pathay (AUTO_BACKUP_PASSWORD diye, Import-e ei password lagbe)
+def _tg_handle_backup():
+    try:
+        if not _auto_backup_ready():
+            _tg_reply("Backup is not set up (AUTO_BACKUP_PASSWORD missing or too short).")
+            return
+        if accounts_collection.count_documents({}) == 0:
+            _tg_reply("No Gmail added yet, nothing to back up.")
+            return
+        if not _auto_backup_run(True):
+            _tg_reply("Could not send the backup. Try again.")
+    except Exception as e:
+        print("[TG-BACKUP] error: " + type(e).__name__)
+        _tg_reply("Could not make the backup. Try again.")
 
 def _auto_backup_loop():
     time.sleep(90)
