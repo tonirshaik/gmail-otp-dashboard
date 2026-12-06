@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.136.0 - 2026-12-06 (minor)
+- feat: telegram /ask (Gemini, Bangla answers)
+
 ## v1.135.0 - 2026-12-05 (minor)
 - feat: /bill photo uses Gemini (free) with OCR.space fallback
 
