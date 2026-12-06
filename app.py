@@ -4162,6 +4162,86 @@ def _tg_handle_chat(text):
         print("[TG-CHAT] error: " + type(e).__name__)
         _tg_reply("উত্তর আনা গেল না। আবার লিখুন।")
 
+# tg_scan_v1: ছবি পাঠিয়ে ক্যাপশনে /scan প্রশ্ন লিখলে Gemini (ফ্রি) ছবি দেখে বাংলায় উত্তর দেয়।
+def _gemini_image_text(data, prompt):
+    import urllib.request
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    model = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-flash-latest"
+    if not key or not re.fullmatch(r"[A-Za-z0-9._-]{3,60}", model):
+        return None, "key"
+    body = json.dumps({
+        "contents": [{"parts": [
+            {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(data).decode("ascii")}},
+            {"text": prompt}]}],
+        "generationConfig": {"temperature": 0.3},
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % model, data=body,
+        headers={"Content-Type": "application/json", "x-goog-api-key": key})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    except Exception as e:
+        code = getattr(e, "code", None)
+        print("[GEMINI-SCAN] failed: " + type(e).__name__ + (" " + str(code) if code else ""))
+        return None, ("limit" if code == 429 else "err")
+    try:
+        txt = "".join(p.get("text", "") for c in (res.get("candidates") or [])[:1]
+                      for p in ((c.get("content") or {}).get("parts") or []) if not p.get("thought")).strip()
+    except Exception:
+        txt = ""
+    return (txt or None), ("" if txt else "empty")
+
+def _tg_handle_scan(msg):
+    st = None
+    try:
+        import urllib.request
+        q = re.sub(r"^/scan(?:@\w+)?\s*", "", str(msg.get("caption") or "")).strip()
+        q = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", q)[:500]
+        if not os.environ.get("GEMINI_API_KEY", "").strip():
+            _tg_reply("GEMINI_API_KEY বসানো হয়নি। Render Environment-এ চাবি দিন।")
+            return
+        photos = sorted(msg.get("photo") or [], key=lambda p: int(p.get("file_size") or 0))
+        if not photos:
+            return
+        ph = photos[-1]
+        try:
+            r0 = _tg_call("sendMessage", {"chat_id": TELEGRAM_CHAT_ID, "text": "\u23f3 ছবি দেখছি..."})
+            st = (r0.get("result") or {}).get("message_id")
+        except Exception:
+            st = None
+        info = _tg_call("getFile", {"file_id": ph.get("file_id")})
+        fpath = (info.get("result") or {}).get("file_path")
+        if not fpath:
+            _tg_del_msg(st)
+            _tg_reply("ছবি পড়া গেল না। আবার পাঠান।")
+            return
+        furl = "https://api.telegram.org/file/bot" + TELEGRAM_BOT_TOKEN + "/" + fpath
+        with urllib.request.urlopen(urllib.request.Request(furl, headers={"User-Agent": "otp-dashboard"}), timeout=60) as r:
+            data = r.read(5000001)
+        if not data or len(data) > 5000000:
+            _tg_del_msg(st)
+            _tg_reply("ছবি অনেক বড়। ছোট করে বা আবার তুলে পাঠান।")
+            return
+        task = q or "ছবিতে কী আছে সংক্ষেপে বলো। কোনো লেখা থাকলে সেটা তুলে দাও।"
+        prompt = ("তুমি একজন সহায়ক। ছবিটি ভালো করে দেখে নিচের প্রশ্ন বা নির্দেশের উত্তর সহজ বাংলায়, ছোট করে (১২০০ অক্ষরের মধ্যে) দাও। "
+                  "ছবিতে লেখা অন্য ভাষায় থাকলে দরকার মতো বাংলায় বুঝিয়ে দাও। দরকারে ছোট পয়েন্ট ব্যবহার করো, টেবিল নয়। "
+                  "স্বাস্থ্য, ওষুধ বা রোগের ব্যাপারে শেষে এক লাইনে বিশেষজ্ঞের পরামর্শ নিতে বলো। "
+                  "ছবি অস্পষ্ট বা নিশ্চিত না হলে সেটা স্পষ্ট বলো, আন্দাজে তথ্য বানিও না।\n\nপ্রশ্ন/নির্দেশ: " + task)
+        txt, err = _gemini_image_text(data, prompt)
+        _tg_del_msg(st)
+        if not txt:
+            if err == "limit":
+                _tg_reply("আজকের ফ্রি সীমা শেষ বা অনেক দ্রুত পাঠানো হয়েছে। একটু পরে আবার চেষ্টা করুন।")
+            else:
+                _tg_reply("ছবি থেকে উত্তর আনা গেল না। একটু পরে আবার চেষ্টা করুন।")
+            return
+        _med_send(_ask_html(txt[:3500]))
+    except Exception as e:
+        print("[TG-SCAN] error: " + type(e).__name__)
+        _tg_del_msg(st)
+        _tg_reply("ছবি থেকে উত্তর আনা গেল না। আবার চেষ্টা করুন।")
+
 def _tg_medicine_show(bid):
     try:
         if not re.fullmatch(r"\d{1,8}", str(bid or "")):
@@ -4254,6 +4334,10 @@ def telegram_webhook():
     if msg.get("photo") and re.match(r"^/bill(?:@\w+)?(?:\s|$)", str(msg.get("caption") or "")) and _rate_ok("tg-billphoto", 6, 60):
         threading.Thread(target=_tg_handle_bill_photo, args=(msg,), daemon=True).start()
         return jsonify({"ok": True})
+    if msg.get("photo") and re.match(r"^/scan(?:@\w+)?(?:\s|$)", str(msg.get("caption") or "")):
+        if _rate_ok("tg-scan", 8, 60):
+            threading.Thread(target=_tg_handle_scan, args=(msg,), daemon=True).start()
+        return jsonify({"ok": True})
     _doc_ = msg.get("document")
     if (msg.get("photo") or (isinstance(_doc_, dict) and str(_doc_.get("mime_type") or "").startswith("image/"))) and _rate_ok("tg-photo", 30, 60):
         threading.Thread(target=_tg_photo_router, args=(msg,), daemon=True).start()
@@ -4265,7 +4349,7 @@ def telegram_webhook():
             _CHAT["last"] = time.time()
             threading.Thread(target=_tg_handle_chat, args=(text,), daemon=True).start()
         return jsonify({"ok": True})
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|stats|song|medicine|med|bill|ask|chat|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|stats|song|medicine|med|bill|ask|chat|scan|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -4309,6 +4393,8 @@ def telegram_webhook():
         elif m.group(1) == "extension":
             if _rate_ok("tg-ext", 6, 600):
                 threading.Thread(target=_tg_handle_ext_menu, daemon=True).start()
+        elif m.group(1) == "scan":
+            threading.Thread(target=_tg_reply, args=("\U0001f4f7 একটা ছবি পাঠান, আর ক্যাপশনে লিখুন:\n<code>/scan এই গাছের পাতায় কী রোগ</code>\n(প্রশ্ন না লিখে শুধু /scan লিখলে ছবিতে কী আছে বলবে)",), daemon=True).start()
         elif m.group(1) == "chat":
             threading.Thread(target=_tg_handle_chat_toggle, daemon=True).start()
         elif m.group(1) == "ask":
@@ -4533,6 +4619,7 @@ def _tg_register_webhook():
                     {"command": "bill", "description": "\U0001f9fe Medicine bill (total price)"},
                     {"command": "ask", "description": "\U0001f4ac Ask anything (Bangla answer)"},
                     {"command": "chat", "description": "\U0001f4ac Chat mode on/off"},
+                    {"command": "scan", "description": "\U0001f4f7 Ask about a photo"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
                 _tg_call("setChatMenuButton", {"chat_id": cid, "menu_button": {"type": "web_app", "text": "Dashboard", "web_app": {"url": ORIGIN.rstrip("/") + "/"}}})
