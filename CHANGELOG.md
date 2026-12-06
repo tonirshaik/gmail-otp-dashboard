@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.139.0 - 2026-12-06 (minor)
+- feat: telegram /backup - on-demand encrypted backup
+
 ## v1.138.0 - 2026-12-06 (minor)
 - feat: telegram /scan (photo + question, Gemini)
 
