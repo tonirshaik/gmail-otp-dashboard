@@ -4009,6 +4009,69 @@ def _gemini_read(data):
         out.append((name, max(1, min(q, 20))))
     return out[:8] or None
 
+# tg_ask_v1: /ask প্রশ্ন -> Gemini (ফ্রি) বাংলায় উত্তর দেয়
+def _gemini_text(prompt):
+    import urllib.request
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    model = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-flash-latest"
+    if not key or not re.fullmatch(r"[A-Za-z0-9._-]{3,60}", model):
+        return None, "key"
+    body = json.dumps({"contents": [{"parts": [{"text": prompt}]}],
+                       "generationConfig": {"temperature": 0.4}}).encode("utf-8")
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % model, data=body,
+        headers={"Content-Type": "application/json", "x-goog-api-key": key})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    except Exception as e:
+        code = getattr(e, "code", None)
+        print("[GEMINI-ASK] failed: " + type(e).__name__ + (" " + str(code) if code else ""))
+        return None, ("limit" if code == 429 else "err")
+    try:
+        txt = "".join(p.get("text", "") for c in (res.get("candidates") or [])[:1]
+                      for p in ((c.get("content") or {}).get("parts") or []) if not p.get("thought")).strip()
+    except Exception:
+        txt = ""
+    return (txt or None), ("" if txt else "empty")
+
+def _ask_html(t):
+    t = html_lib.escape(t)
+    t = re.sub(r"(?m)^\s*[*-]\s+", "\u2022 ", t)
+    t = re.sub(r"(?m)^#{1,6}\s*(.+)$", r"<b>\1</b>", t)
+    t = re.sub(r"\*\*([^*\n]+?)\*\*", r"<b>\1</b>", t)
+    t = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", t)
+    return t
+
+def _tg_handle_ask(arg):
+    try:
+        q = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", str(arg or "")).strip()[:1500]
+        if not q:
+            _tg_reply("প্রশ্ন লিখুন, যেমন:\n<code>/ask ডেঙ্গু জ্বরে কী খাওয়া উচিত</code>")
+            return
+        if not os.environ.get("GEMINI_API_KEY", "").strip():
+            _tg_reply("GEMINI_API_KEY বসানো হয়নি। Render Environment-এ চাবি দিন।")
+            return
+        try:
+            _tg_call("sendChatAction", {"chat_id": TELEGRAM_CHAT_ID, "action": "typing"})
+        except Exception:
+            pass
+        prompt = ("তুমি একজন সহায়ক। নিচের প্রশ্নের উত্তর সহজ বাংলায়, ছোট করে (১২০০ অক্ষরের মধ্যে) দাও। "
+                  "ব্যবহারকারী অন্য ভাষা চাইলে সেই ভাষায় দাও। দরকারে ছোট পয়েন্ট ব্যবহার করো, টেবিল নয়। "
+                  "স্বাস্থ্য বা ওষুধের প্রশ্নে শেষে এক লাইনে ডাক্তারের পরামর্শ নিতে বলো। "
+                  "নিশ্চিত না হলে সেটা স্পষ্ট বলো, আন্দাজে তথ্য বানিও না।\n\nপ্রশ্ন: " + q)
+        txt, err = _gemini_text(prompt)
+        if not txt:
+            if err == "limit":
+                _tg_reply("আজকের ফ্রি সীমা শেষ বা অনেক দ্রুত পাঠানো হয়েছে। একটু পরে আবার চেষ্টা করুন।")
+            else:
+                _tg_reply("উত্তর আনা গেল না। একটু পরে আবার চেষ্টা করুন।")
+            return
+        _med_send(_ask_html(txt[:3500]))
+    except Exception as e:
+        print("[TG-ASK] error: " + type(e).__name__)
+        _tg_reply("উত্তর আনা গেল না। আবার চেষ্টা করুন।")
+
 def _tg_medicine_show(bid):
     try:
         if not re.fullmatch(r"\d{1,8}", str(bid or "")):
@@ -4107,7 +4170,7 @@ def telegram_webhook():
         return jsonify({"ok": True})
     if text and not text.startswith("/") and _tg_upload_text(text):
         return jsonify({"ok": True})
-    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|stats|song|medicine|med|bill|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
+    m = re.match(r"^/(code|2fa|devices|lock|app|extension|apk|card|addcard|doc|repo|upload|web|note|remind|hisab|todo|weather|stats|song|medicine|med|bill|ask|start|help)(?:@\w+)?(?:\s+(.*))?$", text, re.S)
     if m:
         if m.group(1) == "2fa":
             threading.Thread(target=_tg_handle_2fa, args=(m.group(2) or "",), daemon=True).start()
@@ -4151,6 +4214,9 @@ def telegram_webhook():
         elif m.group(1) == "extension":
             if _rate_ok("tg-ext", 6, 600):
                 threading.Thread(target=_tg_handle_ext_menu, daemon=True).start()
+        elif m.group(1) == "ask":
+            if _rate_ok("tg-ask", 8, 60):
+                threading.Thread(target=_tg_handle_ask, args=((m.group(2) or ""),), daemon=True).start()
         elif m.group(1) == "bill":
             if _rate_ok("tg-bill", 6, 60):
                 threading.Thread(target=_tg_handle_bill, args=((m.group(2) or ""),), daemon=True).start()
@@ -4368,6 +4434,7 @@ def _tg_register_webhook():
                     {"command": "extension", "description": "\U0001f9e9 Extension ZIP file"},
                     {"command": "medicine", "description": "\U0001f48a Medicine info (price, dose)"},
                     {"command": "bill", "description": "\U0001f9fe Medicine bill (total price)"},
+                    {"command": "ask", "description": "\U0001f4ac Ask anything (Bangla answer)"},
                 ]
                 _tg_call("setMyCommands", {"commands": cmds, "scope": {"type": "chat", "chat_id": cid}})
                 _tg_call("setChatMenuButton", {"chat_id": cid, "menu_button": {"type": "web_app", "text": "Dashboard", "web_app": {"url": ORIGIN.rstrip("/") + "/"}}})
