@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.141.0 - 2026-12-11 (minor)
+- feat: turn off auto-delete of my own Telegram messages
+
 ## v1.140.1 - 2026-12-11 (patch)
 - fix: line break before Account on Telegram card
 
