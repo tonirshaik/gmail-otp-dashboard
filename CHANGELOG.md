@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.143.0 - 2026-12-11 (minor)
+- feat: understand Bangla medicine list in /bill
+
 ## v1.142.0 - 2026-12-11 (minor)
 - feat: update Telegram /help with all commands
 
