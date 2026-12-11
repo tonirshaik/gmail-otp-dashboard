@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.140.0 - 2026-12-11 (minor)
+- feat: show Card label and account number on Telegram card
+
 ## v1.139.0 - 2026-12-06 (minor)
 - feat: telegram /backup - on-demand encrypted backup
 
