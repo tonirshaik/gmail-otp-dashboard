@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.142.0 - 2026-12-11 (minor)
+- feat: update Telegram /help with all commands
+
 ## v1.141.0 - 2026-12-11 (minor)
 - feat: turn off auto-delete of my own Telegram messages
 
