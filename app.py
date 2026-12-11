@@ -2696,6 +2696,8 @@ def _tg_handle_web_menu():
         print("[TG-WEB] error: " + type(e).__name__)
 
 # tg_userdel_v1: আপনার পাঠানো মেসেজ (ছবি/লেখা/কমান্ড) কিছুক্ষণ পর বট নিজে মুছে দেয়।
+TG_USER_MSG_DELETE = False  # True করলে আপনার মেসেজ ৩০ সেকেন্ড পর মুছবে
+
 def _tg_user_del(mid):
     try:
         _tg_call("deleteMessage", {"chat_id": TELEGRAM_CHAT_ID, "message_id": mid})
@@ -4330,7 +4332,7 @@ def telegram_webhook():
     text = str(msg.get("text") or "").strip()
     try:
         _umid = msg.get("message_id")
-        if _umid:
+        if _umid and TG_USER_MSG_DELETE:
             _ut = threading.Timer(TELEGRAM_DELETE_AFTER, _tg_user_del, args=(_umid,))
             _ut.daemon = True
             _ut.start()
