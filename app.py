@@ -3679,24 +3679,51 @@ def _med_bill_safe(name):
         return "err"
 
 def _gemini_bill_text(raw):
-    # bill_bn_v1: বাংলায় লেখা ওষুধের তালিকা -> "Napa Extra x3, Sinamin x10" (Gemini ফ্রি)
-    if not os.environ.get("GEMINI_API_KEY", "").strip():
+    # bill_bn_v2: বাংলায় লেখা ওষুধের তালিকা -> "Napa Extra x3, Sinamin x10" (Gemini ফ্রি, ২ বার চেষ্টা)
+    import urllib.request
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    model = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-flash-latest"
+    if not key or not re.fullmatch(r"[A-Za-z0-9._-]{3,60}", model):
         return None, "key"
     prompt = ("A person in Bangladesh typed a medicine list in Bangla (maybe mixed with English) to make a bill. "
               "Convert each medicine to its English BRAND name as printed on the pack, for example "
-              "'নাপা এক্সট্রা' is Napa Extra and 'সিনামিন' is Sinamin. "
-              "If a strength is said as a word or number, write it after the name followed by mg. "
+              "'নাপা এক্সট্রা' is Napa Extra and 'সিনামিন' is Sinamin. If unsure, give your best guess of the brand spelling. "
+              "If a strength is said, write it after the name followed by mg. "
               "packs = how many strips (পাতা) of that medicine, default 1. "
               "shop_price = the price per strip the shopkeeper charged, only if the person wrote one, else null. "
               "Reply ONLY with JSON: {\"items\":[{\"name\":\"\",\"packs\":1,\"shop_price\":null}]}\n\nText: " + raw[:600])
-    txt, err = _gemini_text(prompt)
+    body = json.dumps({"contents": [{"parts": [{"text": prompt}]}],
+                       "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}).encode("utf-8")
+    res, last = None, "err"
+    for _try in range(2):
+        try:
+            req = urllib.request.Request(
+                "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % model, data=body,
+                headers={"Content-Type": "application/json", "x-goog-api-key": key})
+            with urllib.request.urlopen(req, timeout=40) as r:
+                res = json.loads(r.read().decode("utf-8"))
+            break
+        except Exception as ex:
+            code = getattr(ex, "code", None)
+            last = "limit" if code == 429 else (("http %s" % code) if code else type(ex).__name__)
+            print("[GEMINI-BILL] failed: " + type(ex).__name__ + ((" " + str(code)) if code else ""))
+            if code in (400, 401, 403, 404):
+                break
+            time.sleep(1.5)
+    if res is None:
+        return None, last
+    try:
+        txt = "".join(p.get("text", "") for c in (res.get("candidates") or [])[:1]
+                      for p in ((c.get("content") or {}).get("parts") or []) if not p.get("thought")).strip()
+    except Exception:
+        txt = ""
     if not txt:
-        return None, err
+        return None, "empty answer"
     try:
         m = re.search(r"\{.*\}", txt, re.S)
         d = json.loads(m.group(0)) if m else {}
     except Exception:
-        return None, "err"
+        return None, "unreadable answer"
     parts = []
     for it in (d.get("items") or [])[:8]:
         if not isinstance(it, dict):
@@ -3720,7 +3747,9 @@ def _gemini_bill_text(raw):
         except (TypeError, ValueError):
             pass
         parts.append(piece)
-    return (", ".join(parts) or None), ("" if parts else "empty")
+    if not parts:
+        return None, "no medicine found"
+    return ", ".join(parts), ""
 
 def _tg_handle_bill(arg):
     try:
@@ -3734,7 +3763,7 @@ def _tg_handle_bill(arg):
                 elif cerr == "limit":
                     _tg_reply("আজকের ফ্রি সীমা শেষ বা অনেক দ্রুত পাঠানো হয়েছে। একটু পরে আবার চেষ্টা করুন, বা ইংরেজি নামে লিখুন।")
                 else:
-                    _tg_reply("বাংলা লেখা বুঝতে পারিনি। ইংরেজি নামে লিখুন, যেমন: <code>/bill napa extra x3, sinamin x10</code>")
+                    _tg_reply("বাংলা লেখা বুঝতে পারিনি (কারণ: %s)। ইংরেজি নামে লিখুন, যেমন: <code>/bill napa extra x3, sinamin x10</code>" % html_lib.escape(str(cerr)))
                 return
             _med_send("\U0001f50d বুঝেছি: " + html_lib.escape(conv))
             raw = conv
