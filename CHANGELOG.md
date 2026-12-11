@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.140.1 - 2026-12-11 (patch)
+- fix: line break before Account on Telegram card
+
 ## v1.140.0 - 2026-12-11 (minor)
 - feat: show Card label and account number on Telegram card
 
