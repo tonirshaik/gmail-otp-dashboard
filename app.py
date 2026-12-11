@@ -2153,6 +2153,8 @@ def _tg_handle_card_menu():
     except Exception as e:
         print("[TG-CARD] menu error: " + type(e).__name__)
 
+_CARD_ACCOUNTS = {"1207": "1891050542435", "6810": "7017338736516"}
+
 def _tg_handle_card_show(cid):
     try:
         if _totp_fernet is None or prefs_collection is None or not re.fullmatch(r"[0-9a-f]{32}", str(cid or "")):
@@ -2166,9 +2168,12 @@ def _tg_handle_card_show(cid):
             _tg_reply("Could not read the card.")
             return
         brand = "VISA" if str(p["n"]).startswith("4") else "CARD"
-        text = "\U0001f4b3 <b>%s</b> \u00b7 %s\n<code>%s</code>\nHolder: %s\nValid: <code>%s</code>   CVV: <code>%s</code>" % (
+        text = "\U0001f4b3 <b>%s</b> \u00b7 %s\nCard: <code>%s</code>\nHolder: %s\nValid: <code>%s</code>   CVV: <code>%s</code>" % (
             html_lib.escape(str(d.get("name", "Card"))), brand, _tg_card_fmt(str(p["n"])),
             html_lib.escape(str(p.get("h", ""))), html_lib.escape(str(p["x"])), html_lib.escape(str(p["c"])))
+        _acct = _CARD_ACCOUNTS.get(str(p["n"])[-4:])
+        if _acct:
+            text += r"\nAccount: <code>%s</code>" % html_lib.escape(_acct)
         _tg_reply(text)
     except Exception as e:
         print("[TG-CARD] show error: " + type(e).__name__)
