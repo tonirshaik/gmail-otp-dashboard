@@ -3678,10 +3678,66 @@ def _med_bill_safe(name):
         print("[TG-BILL] item error: " + type(e).__name__)
         return "err"
 
+def _gemini_bill_text(raw):
+    # bill_bn_v1: বাংলায় লেখা ওষুধের তালিকা -> "Napa Extra x3, Sinamin x10" (Gemini ফ্রি)
+    if not os.environ.get("GEMINI_API_KEY", "").strip():
+        return None, "key"
+    prompt = ("A person in Bangladesh typed a medicine list in Bangla (maybe mixed with English) to make a bill. "
+              "Convert each medicine to its English BRAND name as printed on the pack, for example "
+              "'নাপা এক্সট্রা' is Napa Extra and 'সিনামিন' is Sinamin. "
+              "If a strength is said as a word or number, write it after the name followed by mg. "
+              "packs = how many strips (পাতা) of that medicine, default 1. "
+              "shop_price = the price per strip the shopkeeper charged, only if the person wrote one, else null. "
+              "Reply ONLY with JSON: {\"items\":[{\"name\":\"\",\"packs\":1,\"shop_price\":null}]}\n\nText: " + raw[:600])
+    txt, err = _gemini_text(prompt)
+    if not txt:
+        return None, err
+    try:
+        m = re.search(r"\{.*\}", txt, re.S)
+        d = json.loads(m.group(0)) if m else {}
+    except Exception:
+        return None, "err"
+    parts = []
+    for it in (d.get("items") or [])[:8]:
+        if not isinstance(it, dict):
+            continue
+        name = re.sub(r"[,;\n\u060c]+", " ", str(it.get("name") or ""))
+        name = re.sub(r"\s+", " ", name).strip()[:40]
+        if len(name) < 3:
+            continue
+        if re.search(r"\d$", name):
+            name += " mg"
+        try:
+            q = max(1, min(int(it.get("packs") or 1), 99))
+        except (TypeError, ValueError):
+            q = 1
+        piece = "%s x%d" % (name, q)
+        try:
+            sp = it.get("shop_price")
+            if sp is not None and float(sp) > 0:
+                spf = float(sp)
+                piece += " " + (("%d" % spf) if spf == int(spf) else ("%.2f" % spf))
+        except (TypeError, ValueError):
+            pass
+        parts.append(piece)
+    return (", ".join(parts) or None), ("" if parts else "empty")
+
 def _tg_handle_bill(arg):
     try:
         import concurrent.futures as _cf
         raw = str(arg or "").translate(_BN)
+        if re.search(r"[\u0980-\u09ff]", raw):
+            conv, cerr = _gemini_bill_text(raw)
+            if not conv:
+                if cerr == "key":
+                    _tg_reply("GEMINI_API_KEY বসানো নেই, তাই বাংলা লেখা বুঝতে পারছি না। ইংরেজি নামে লিখুন।")
+                elif cerr == "limit":
+                    _tg_reply("আজকের ফ্রি সীমা শেষ বা অনেক দ্রুত পাঠানো হয়েছে। একটু পরে আবার চেষ্টা করুন, বা ইংরেজি নামে লিখুন।")
+                else:
+                    _tg_reply("বাংলা লেখা বুঝতে পারিনি। ইংরেজি নামে লিখুন, যেমন: <code>/bill napa extra x3, sinamin x10</code>")
+                return
+            _med_send("\U0001f50d বুঝেছি: " + html_lib.escape(conv))
+            raw = conv
         items = []
         for part in re.split(r"[\n,;،]+", raw):
             p = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", part)).strip()
