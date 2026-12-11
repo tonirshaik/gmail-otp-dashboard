@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.143.1 - 2026-12-11 (patch)
+- fix: make Bangla /bill Gemini call robust and show the reason on failure
+
 ## v1.143.0 - 2026-12-11 (minor)
 - feat: understand Bangla medicine list in /bill
 
