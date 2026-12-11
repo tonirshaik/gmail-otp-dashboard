@@ -2173,7 +2173,7 @@ def _tg_handle_card_show(cid):
             html_lib.escape(str(p.get("h", ""))), html_lib.escape(str(p["x"])), html_lib.escape(str(p["c"])))
         _acct = _CARD_ACCOUNTS.get(str(p["n"])[-4:])
         if _acct:
-            text += r"\nAccount: <code>%s</code>" % html_lib.escape(_acct)
+            text += "\nAccount: <code>%s</code>" % html_lib.escape(_acct)
         _tg_reply(text)
     except Exception as e:
         print("[TG-CARD] show error: " + type(e).__name__)
