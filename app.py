@@ -3721,7 +3721,7 @@ def _bill_bn_translate(raw):
             en = _gtranslate(p)
         except Exception as ex:
             print("[BILL-TR] failed: " + type(ex).__name__)
-            return None, "translate " + type(ex).__name__
+            return None, "translate " + type(ex).__name__ + ((" " + str(getattr(ex, "code", ""))) if getattr(ex, "code", None) else "")
         en = re.sub(r"[^A-Za-z0-9 +.-]", " ", en)
         had_word = False
         for w, n in _ENUM.items():
@@ -3818,11 +3818,21 @@ def _tg_handle_bill(arg):
         import concurrent.futures as _cf
         raw = str(arg or "").translate(_BN)
         _tr_used = False
+        _tr_err = ""
+        _wait = None
         if re.search(r"[\u0980-\u09ff]", raw):
+            try:  # bill_wait_v1: অপেক্ষার মেসেজ
+                _r0 = _tg_call("sendMessage", {"chat_id": TELEGRAM_CHAT_ID, "parse_mode": "HTML",
+                                               "text": "\u23f3 বুঝছি... একটু অপেক্ষা করুন\n<i>\U0001f310 Google Translate দিয়ে চেষ্টা করছি</i>"})
+                _wait = (_r0.get("result") or {}).get("message_id")
+            except Exception:
+                _wait = None
             conv, cerr = _bill_bn_translate(raw)
             _tr_used = bool(conv)
             if not conv:
+                _tr_err = str(cerr)
                 conv, cerr = _gemini_bill_text(raw)
+            _tg_del_msg(_wait)
             if not conv:
                 if cerr == "key":
                     _tg_reply("GEMINI_API_KEY বসানো নেই, তাই বাংলা লেখা বুঝতে পারছি না। ইংরেজি নামে লিখুন।")
@@ -3831,7 +3841,7 @@ def _tg_handle_bill(arg):
                 else:
                     _tg_reply("বাংলা লেখা বুঝতে পারিনি (কারণ: %s)। ইংরেজি নামে লিখুন, যেমন: <code>/bill napa extra x3, sinamin x10</code>" % html_lib.escape(str(cerr)))
                 return
-            _med_send("\U0001f50d বুঝেছি: " + html_lib.escape(conv) + ("\n<i>\U0001f310 Google Translate</i>" if _tr_used else "\n<i>\u2728 Gemini</i>"))
+            _med_send("\U0001f50d বুঝেছি: " + html_lib.escape(conv) + ("\n<i>\U0001f310 Google Translate</i>" if _tr_used else "\n<i>\u2728 Gemini (Translate চলেনি: " + html_lib.escape(_tr_err or "?") + ")</i>"))
             raw = conv
         items = []
         for part in re.split(r"[\n,;،]+", raw):
