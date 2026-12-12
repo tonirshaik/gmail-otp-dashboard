@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.147.0 - 2026-12-12 (minor)
+- feat: Bangla medicine names file + auto-learn Gemini names
+
 ## v1.146.2 - 2026-12-12 (patch)
 - chore: remove Google Translate from Bangla /bill, use Gemini only
 
