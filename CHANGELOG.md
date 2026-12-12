@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.144.0 - 2026-12-12 (minor)
+- feat: use Google Translate first for Bangla /bill, Gemini as fallback
+
 ## v1.143.1 - 2026-12-11 (patch)
 - fix: make Bangla /bill Gemini call robust and show the reason on failure
 
