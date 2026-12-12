@@ -3678,6 +3678,68 @@ def _med_bill_safe(name):
         print("[TG-BILL] item error: " + type(e).__name__)
         return "err"
 
+_BNUM = {"এক": 1, "দুই": 2, "তিন": 3, "চার": 4, "পাঁচ": 5, "ছয়": 6, "সাত": 7, "আট": 8, "নয়": 9, "দশ": 10,
+         "এগারো": 11, "বারো": 12, "পনেরো": 15, "বিশ": 20}
+_ENUM = {"ten": 10, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "hundred": 100}
+_BN_QTY = re.compile(r"(?<![\u0980-\u09ff])(\d+|" + "|".join(sorted(_BNUM, key=len, reverse=True)) + r")\s*(?:পাতা|পিস|টা|টি)(?![\u0980-\u09ff])")
+_BN_PRICE = re.compile(r"(?i)(\d+(?:\.\d+)?)\s*(?:টাকা|৳|tk)")
+
+def _gtranslate(text):
+    # bill_bn_tr_v1: Google Translate (ফ্রি, চাবি ছাড়া, বেসরকারি লিংক) বাংলা -> English
+    import urllib.request
+    import urllib.parse
+    url = "https://translate.googleapis.com/translate_a/single?" + urllib.parse.urlencode(
+        {"client": "gtx", "sl": "bn", "tl": "en", "dt": "t", "q": text[:100]})
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (otp-dashboard)"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        d = json.loads(r.read().decode("utf-8"))
+    return "".join(seg[0] for seg in d[0] if seg and seg[0]).strip()
+
+def _bill_bn_translate(raw):
+    out = []
+    for part in re.split(r"[\n,;\u060c\u0964]+", str(raw or "")):
+        p = re.sub(r"\s+", " ", part).strip()
+        if not p:
+            continue
+        if not re.search(r"[\u0980-\u09ff]", p):
+            out.append(p)
+            continue
+        qty, price = 1, None
+        m = _BN_PRICE.search(p)
+        if m:
+            price = float(m.group(1))
+            p = p[:m.start()] + " " + p[m.end():]
+        m = _BN_QTY.search(p)
+        if m:
+            tok = m.group(1)
+            qty = int(tok) if tok.isdigit() else _BNUM.get(tok, 1)
+            p = p[:m.start()] + " " + p[m.end():]
+        p = re.sub(r"\s+", " ", p).strip(" .-:")
+        if not p:
+            continue
+        try:
+            en = _gtranslate(p)
+        except Exception as ex:
+            print("[BILL-TR] failed: " + type(ex).__name__)
+            return None, "translate " + type(ex).__name__
+        en = re.sub(r"[^A-Za-z0-9 +.-]", " ", en)
+        had_word = False
+        for w, n in _ENUM.items():
+            en, k = re.subn(r"(?i)\b%s\b" % w, str(n), en)
+            had_word = had_word or k > 0
+        en = re.sub(r"\s+", " ", en).strip()[:40]
+        if len(en) < 3:
+            return None, "empty translation"
+        if had_word and re.search(r"\d$", en):
+            en += " mg"
+        piece = "%s x%d" % (en, max(1, min(qty, 99)))
+        if price and price > 0:
+            piece += " " + (("%d" % price) if price == int(price) else ("%.2f" % price))
+        out.append(piece)
+    if not out:
+        return None, "empty"
+    return ", ".join(out), ""
+
 def _gemini_bill_text(raw):
     # bill_bn_v2: বাংলায় লেখা ওষুধের তালিকা -> "Napa Extra x3, Sinamin x10" (Gemini ফ্রি, ২ বার চেষ্টা)
     import urllib.request
@@ -3755,8 +3817,12 @@ def _tg_handle_bill(arg):
     try:
         import concurrent.futures as _cf
         raw = str(arg or "").translate(_BN)
+        _tr_used = False
         if re.search(r"[\u0980-\u09ff]", raw):
-            conv, cerr = _gemini_bill_text(raw)
+            conv, cerr = _bill_bn_translate(raw)
+            _tr_used = bool(conv)
+            if not conv:
+                conv, cerr = _gemini_bill_text(raw)
             if not conv:
                 if cerr == "key":
                     _tg_reply("GEMINI_API_KEY বসানো নেই, তাই বাংলা লেখা বুঝতে পারছি না। ইংরেজি নামে লিখুন।")
@@ -3789,6 +3855,11 @@ def _tg_handle_bill(arg):
             return
         with _cf.ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(lambda it: _med_bill_safe(it[0]), items))
+        if _tr_used and any(r is None for r in results) and os.environ.get("GEMINI_API_KEY", "").strip():
+            conv2, _e2 = _gemini_bill_text(str(arg or "").translate(_BN))
+            if conv2 and conv2 != raw:
+                _med_send("\U0001f50d কয়েকটা ওষুধ পাইনি, Gemini দিয়ে আবার বুঝলাম: " + html_lib.escape(conv2))
+                return _tg_handle_bill(conv2)
         fm = lambda x: "{:,.2f}".format(x)
         lines, tot_m, tot_s, miss, any_shop = [], 0.0, 0.0, 0, False
         for n, ((name, qty, shop), r) in enumerate(zip(items, results), 1):
