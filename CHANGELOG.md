@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.146.1 - 2026-12-12 (patch)
+- fix: time limits so Bangla /bill never hangs
+
 ## v1.146.0 - 2026-12-12 (minor)
 - feat: waiting message and Translate failure reason on Bangla /bill
 
