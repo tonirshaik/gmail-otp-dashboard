@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.145.0 - 2026-12-12 (minor)
+- feat: show Google Translate / Gemini tag on Bangla /bill
+
 ## v1.144.0 - 2026-12-12 (minor)
 - feat: use Google Translate first for Bangla /bill, Gemini as fallback
 
