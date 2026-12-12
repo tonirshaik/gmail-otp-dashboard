@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.148.0 - 2026-12-12 (minor)
+- feat: add more common Bangladeshi medicine names
+
 ## v1.147.1 - 2026-12-12 (patch)
 - fix: ignore repeated /bill and shorten Gemini wait
 
