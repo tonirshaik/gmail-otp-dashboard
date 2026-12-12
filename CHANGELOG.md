@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.147.1 - 2026-12-12 (patch)
+- fix: ignore repeated /bill and shorten Gemini wait
+
 ## v1.147.0 - 2026-12-12 (minor)
 - feat: Bangla medicine names file + auto-learn Gemini names
 
