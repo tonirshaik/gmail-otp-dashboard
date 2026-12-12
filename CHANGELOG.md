@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.146.0 - 2026-12-12 (minor)
+- feat: waiting message and Translate failure reason on Bangla /bill
+
 ## v1.145.0 - 2026-12-12 (minor)
 - feat: show Google Translate / Gemini tag on Bangla /bill
 
