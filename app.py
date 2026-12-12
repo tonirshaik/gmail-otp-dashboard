@@ -3692,6 +3692,182 @@ def _run_limited(fn, secs, *a):
     finally:
         ex.shutdown(wait=False)
 
+_BQ_WORDS = {"এক": 1, "দুই": 2, "তিন": 3, "চার": 4, "পাঁচ": 5, "ছয়": 6, "সাত": 7, "আট": 8, "নয়": 9, "দশ": 10,
+             "এগারো": 11, "বারো": 12, "পনেরো": 15, "বিশ": 20}
+_BQ_RE = re.compile(r"(?<![\u0980-\u09ff])(\d+|" + "|".join(sorted(_BQ_WORDS, key=len, reverse=True)) + r")\s*(?:পাতা|পিস|টা|টি)(?![\u0980-\u09ff])")
+_BP_RE = re.compile(r"(?i)(\d+(?:\.\d+)?)\s*(?:টাকা|৳|tk)")
+_BN_ANY = re.compile(r"[\u0980-\u09ff]")
+_MED_NAMES = {"t": 0.0, "d": {}}
+
+def _bn_key(s):
+    # bill_names_v1: বানানের ছোটখাটো ভুল (ি/ী, ু/ূ, ন/ণ, স/শ/ষ, স্পেস) এক ধরা হয়
+    t = unicodedata.normalize("NFC", str(s or "")).replace("\u200c", "").replace("\u200d", "").lower()
+    t = t.translate({0x09C0: "\u09bf", 0x09C2: "\u09c1", 0x09A3: "\u09a8", 0x09B7: "\u09b8", 0x09B6: "\u09b8"})
+    return re.sub(r"[\s\-_.]+", "", t)
+
+def _med_names_file():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "medicine_names.json")
+    try:
+        mt = os.path.getmtime(path)
+        if _MED_NAMES["t"] != mt:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            _MED_NAMES["d"] = {_bn_key(k): v.strip()[:40] for k, v in data.items()
+                               if isinstance(k, str) and isinstance(v, str) and not k.startswith("_") and k.strip() and v.strip()}
+            _MED_NAMES["t"] = mt
+    except Exception as e:
+        print("[BILL-NAMES] file: " + type(e).__name__)
+    return _MED_NAMES["d"]
+
+def _med_names_db():
+    if prefs_collection is None:
+        return {}
+    try:
+        return {d["k"]: d["en"] for d in prefs_collection.find({"_id": {"$regex": "^bnmed:"}}, {"k": 1, "en": 1}).limit(3000)
+                if d.get("k") and d.get("en")}
+    except Exception as e:
+        print("[BILL-NAMES] db: " + type(e).__name__)
+        return {}
+
+def _bn_lookup(name, fd, dd):
+    m = re.fullmatch(r"(.*?)\s*(\d+)\s*", name)
+    for pass_ in (0, 1):
+        if pass_ == 0:
+            n_, s_ = name, ""
+        elif m:
+            n_, s_ = m.group(1), m.group(2)
+        else:
+            continue
+        k = _bn_key(n_)
+        if not k:
+            continue
+        for tag, d in (("file", fd), ("db", dd)):
+            en = d.get(k)
+            if en:
+                if s_ and not re.search(r"\d", en):
+                    en = "%s %s mg" % (en, s_)
+                return en[:40], tag
+    return None, ""
+
+def _gemini_json(prompt):
+    import urllib.request
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    model = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-flash-latest"
+    if not key or not re.fullmatch(r"[A-Za-z0-9._-]{3,60}", model):
+        return None, "key"
+    body = json.dumps({"contents": [{"parts": [{"text": prompt}]}],
+                       "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}).encode("utf-8")
+    res, last = None, "err"
+    for _t in range(2):
+        try:
+            req = urllib.request.Request(
+                "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % model, data=body,
+                headers={"Content-Type": "application/json", "x-goog-api-key": key})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                res = json.loads(r.read().decode("utf-8"))
+            break
+        except Exception as ex:
+            code = getattr(ex, "code", None)
+            last = "limit" if code == 429 else (("http %s" % code) if code else type(ex).__name__)
+            print("[GEMINI-JSON] failed: " + type(ex).__name__ + ((" " + str(code)) if code else ""))
+            if code in (400, 401, 403, 404):
+                break
+            time.sleep(1.5)
+    if res is None:
+        return None, last
+    try:
+        txt = "".join(p.get("text", "") for c in (res.get("candidates") or [])[:1]
+                      for p in ((c.get("content") or {}).get("parts") or []) if not p.get("thought")).strip()
+        m = re.search(r"\{.*\}", txt, re.S)
+        if not m:
+            return None, "unreadable answer"
+        return json.loads(m.group(0)), ""
+    except Exception:
+        return None, "unreadable answer"
+
+def _bill_bn_resolve(raw):
+    # bill_names_v1: আগে ফাইল, তারপর ডাটাবেসে শেখা নাম, না পেলে তবেই Gemini
+    fd, dd = _med_names_file(), _med_names_db()
+    pieces, need = [], []
+    for part in re.split(r"[\n,;\u060c\u0964]+", str(raw or "")):
+        p = re.sub(r"\s+", " ", part).strip()
+        if not p:
+            continue
+        if not _BN_ANY.search(p):
+            pieces.append({"txt": p})
+            continue
+        qty, price = 1, None
+        m = _BP_RE.search(p)
+        if m:
+            price = float(m.group(1))
+            p = p[:m.start()] + " " + p[m.end():]
+        m = _BQ_RE.search(p)
+        if m:
+            tok = m.group(1)
+            qty = int(tok) if tok.isdigit() else _BQ_WORDS.get(tok, 1)
+            p = p[:m.start()] + " " + p[m.end():]
+        name = re.sub(r"\s+", " ", p).strip(" .-:")
+        if not name:
+            continue
+        en, how = _bn_lookup(name, fd, dd)
+        pc = {"bn": name, "qty": max(1, min(qty, 99)), "price": price, "en": en, "how": how}
+        pieces.append(pc)
+        if not en:
+            need.append(pc)
+    if need:
+        prompt = ("These are medicine names typed in Bangla in Bangladesh, one per line. For each line give the English "
+                  "BRAND name as printed on the pack, for example 'নাপা এক্সট্রা' is Napa Extra and 'সিনামিন' is Sinamin. "
+                  "If a strength is in the line, keep it as a number followed by mg. Do not add packs or prices. "
+                  "Reply ONLY with JSON: {\"names\":[\"\"]} with exactly %d entries in the same order.\n\n" % len(need)
+                  + "\n".join(pc["bn"] for pc in need))
+        d, err = _gemini_json(prompt)
+        names = d.get("names") if isinstance(d, dict) else None
+        if not isinstance(names, list) or len(names) != len(need):
+            return None, (err or "unexpected answer"), "", {}
+        for pc, nm in zip(need, names):
+            nm = re.sub(r"[,;\n\u060c]+", " ", str(nm or ""))
+            nm = re.sub(r"\s+", " ", nm).strip()[:40]
+            if len(nm) < 3:
+                return None, "no medicine found", "", {}
+            pc["en"], pc["how"] = nm, "gemini"
+    out, learn = [], {}
+    for pc in pieces:
+        if "txt" in pc:
+            out.append(pc["txt"])
+            continue
+        s = "%s x%d" % (pc["en"], pc["qty"])
+        if pc["price"]:
+            s += " " + (("%d" % pc["price"]) if pc["price"] == int(pc["price"]) else ("%.2f" % pc["price"]))
+        out.append(s)
+        if pc["how"] == "gemini":
+            learn[pc["en"].lower()] = _bn_key(pc["bn"])
+    if not out:
+        return None, "empty", "", {}
+    hows = {pc["how"] for pc in pieces if "txt" not in pc}
+    if "gemini" in hows and (hows - {"gemini"}):
+        label = "\U0001f4da তালিকা + \u2728 Gemini"
+    elif "gemini" in hows:
+        label = "\u2728 Gemini"
+    else:
+        label = "\U0001f4da নিজের তালিকা"
+    return ", ".join(out), "", label, learn
+
+def _bn_learn_save(learn, items, results):
+    # শুধু MedEx-এ যে ওষুধ সত্যিই পাওয়া গেছে সেই নামই মনে রাখে
+    if prefs_collection is None:
+        return
+    try:
+        if prefs_collection.count_documents({"_id": {"$regex": "^bnmed:"}}) >= 3000:
+            return
+        for (name, _q, _s), r in zip(items, results):
+            k = learn.get(str(name).lower())
+            if not k or r is None or r == "err":
+                continue
+            prefs_collection.update_one({"_id": "bnmed:" + hashlib.sha1(k.encode("utf-8")).hexdigest()[:16]},
+                                        {"$set": {"k": k, "en": str(name)[:40], "at": time.time()}}, upsert=True)
+    except Exception as e:
+        print("[BILL-LEARN] failed: " + type(e).__name__)
+
 def _gemini_bill_text(raw):
     # bill_bn_v2: বাংলায় লেখা ওষুধের তালিকা -> "Napa Extra x3, Sinamin x10" (Gemini ফ্রি, ২ বার চেষ্টা)
     import urllib.request
@@ -3771,6 +3947,7 @@ def _tg_handle_bill(arg):
         raw = str(arg or "").translate(_BN)
         _tr_used = False
         _tr_err = ""
+        _learn = {}
         _wait = None
         if re.search(r"[\u0980-\u09ff]", raw):
             try:  # bill_wait_v1: অপেক্ষার মেসেজ
@@ -3779,7 +3956,11 @@ def _tg_handle_bill(arg):
                 _wait = (_r0.get("result") or {}).get("message_id")
             except Exception:
                 _wait = None
-            conv, cerr = _run_limited(_gemini_bill_text, 30, raw)
+            _res = _run_limited(_bill_bn_resolve, 35, raw)
+            if len(_res) == 4:
+                conv, cerr, _src, _learn = _res
+            else:
+                conv, cerr, _src = _res[0], _res[1], ""
             _tg_del_msg(_wait)
             if not conv:
                 if cerr == "key":
@@ -3789,7 +3970,7 @@ def _tg_handle_bill(arg):
                 else:
                     _tg_reply("বাংলা লেখা বুঝতে পারিনি (কারণ: %s)। ইংরেজি নামে লিখুন, যেমন: <code>/bill napa extra x3, sinamin x10</code>" % html_lib.escape(str(cerr)))
                 return
-            _med_send("\U0001f50d বুঝেছি: " + html_lib.escape(conv) + "\n<i>\u2728 Gemini</i>")
+            _med_send("\U0001f50d বুঝেছি: " + html_lib.escape(conv) + "\n<i>" + _src + "</i>")
             raw = conv
         items = []
         for part in re.split(r"[\n,;،]+", raw):
@@ -3813,6 +3994,8 @@ def _tg_handle_bill(arg):
             return
         with _cf.ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(lambda it: _med_bill_safe(it[0]), items))
+        if _learn:
+            _bn_learn_save(_learn, items, results)
         fm = lambda x: "{:,.2f}".format(x)
         lines, tot_m, tot_s, miss, any_shop = [], 0.0, 0.0, 0, False
         for n, ((name, qty, shop), r) in enumerate(zip(items, results), 1):
