@@ -3763,7 +3763,7 @@ def _gemini_json(prompt):
             req = urllib.request.Request(
                 "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % model, data=body,
                 headers={"Content-Type": "application/json", "x-goog-api-key": key})
-            with urllib.request.urlopen(req, timeout=20) as r:
+            with urllib.request.urlopen(req, timeout=12) as r:
                 res = json.loads(r.read().decode("utf-8"))
             break
         except Exception as ex:
@@ -4712,7 +4712,7 @@ def telegram_webhook():
                 threading.Thread(target=_tg_handle_ask, args=((m.group(2) or ""),), daemon=True).start()
         elif m.group(1) == "bill":
             if _rate_ok("tg-bill", 6, 60):
-                threading.Thread(target=_tg_handle_bill, args=((m.group(2) or ""),), daemon=True).start()
+                threading.Thread(target=_tg_handle_bill, args=(re.sub(r"(?i)^(?:\s*/bill(?:@\w+)?(?=\s|$))+", "", m.group(2) or "").strip(),), daemon=True).start()  # bill_dup_v1
         elif m.group(1) in ("medicine", "med"):
             if _rate_ok("tg-med", 10, 60):
                 threading.Thread(target=_tg_handle_medicine, args=((m.group(2) or ""),), daemon=True).start()
