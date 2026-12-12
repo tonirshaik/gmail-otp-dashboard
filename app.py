@@ -3684,6 +3684,20 @@ _ENUM = {"ten": 10, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty
 _BN_QTY = re.compile(r"(?<![\u0980-\u09ff])(\d+|" + "|".join(sorted(_BNUM, key=len, reverse=True)) + r")\s*(?:পাতা|পিস|টা|টি)(?![\u0980-\u09ff])")
 _BN_PRICE = re.compile(r"(?i)(\d+(?:\.\d+)?)\s*(?:টাকা|৳|tk)")
 
+def _run_limited(fn, secs, *a):
+    # bill_limit_v1: কোনো কল আটকে গেলে secs সেকেন্ড পর হাল ছেড়ে (None, কারণ) দেয়
+    import concurrent.futures as _cf2
+    ex = _cf2.ThreadPoolExecutor(max_workers=1)
+    fut = ex.submit(fn, *a)
+    try:
+        return fut.result(timeout=secs)
+    except _cf2.TimeoutError:
+        return None, "timeout %ds" % secs
+    except Exception as e:
+        return None, type(e).__name__
+    finally:
+        ex.shutdown(wait=False)
+
 def _gtranslate(text):
     # bill_bn_tr_v1: Google Translate (ফ্রি, চাবি ছাড়া, বেসরকারি লিংক) বাংলা -> English
     import urllib.request
@@ -3691,7 +3705,7 @@ def _gtranslate(text):
     url = "https://translate.googleapis.com/translate_a/single?" + urllib.parse.urlencode(
         {"client": "gtx", "sl": "bn", "tl": "en", "dt": "t", "q": text[:100]})
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (otp-dashboard)"})
-    with urllib.request.urlopen(req, timeout=8) as r:
+    with urllib.request.urlopen(req, timeout=6) as r:
         d = json.loads(r.read().decode("utf-8"))
     return "".join(seg[0] for seg in d[0] if seg and seg[0]).strip()
 
@@ -3827,11 +3841,11 @@ def _tg_handle_bill(arg):
                 _wait = (_r0.get("result") or {}).get("message_id")
             except Exception:
                 _wait = None
-            conv, cerr = _bill_bn_translate(raw)
+            conv, cerr = _run_limited(_bill_bn_translate, 12, raw)
             _tr_used = bool(conv)
             if not conv:
                 _tr_err = str(cerr)
-                conv, cerr = _gemini_bill_text(raw)
+                conv, cerr = _run_limited(_gemini_bill_text, 30, raw)
             _tg_del_msg(_wait)
             if not conv:
                 if cerr == "key":
@@ -3866,7 +3880,7 @@ def _tg_handle_bill(arg):
         with _cf.ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(lambda it: _med_bill_safe(it[0]), items))
         if _tr_used and any(r is None for r in results) and os.environ.get("GEMINI_API_KEY", "").strip():
-            conv2, _e2 = _gemini_bill_text(str(arg or "").translate(_BN))
+            conv2, _e2 = _run_limited(_gemini_bill_text, 30, str(arg or "").translate(_BN))
             if conv2 and conv2 != raw:
                 _med_send("\U0001f50d কয়েকটা ওষুধ পাইনি, আবার বুঝলাম: " + html_lib.escape(conv2) + "\n<i>\u2728 Gemini</i>")
                 return _tg_handle_bill(conv2)
