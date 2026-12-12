@@ -3831,7 +3831,7 @@ def _tg_handle_bill(arg):
                 else:
                     _tg_reply("বাংলা লেখা বুঝতে পারিনি (কারণ: %s)। ইংরেজি নামে লিখুন, যেমন: <code>/bill napa extra x3, sinamin x10</code>" % html_lib.escape(str(cerr)))
                 return
-            _med_send("\U0001f50d বুঝেছি: " + html_lib.escape(conv))
+            _med_send("\U0001f50d বুঝেছি: " + html_lib.escape(conv) + ("\n<i>\U0001f310 Google Translate</i>" if _tr_used else "\n<i>\u2728 Gemini</i>"))
             raw = conv
         items = []
         for part in re.split(r"[\n,;،]+", raw):
@@ -3858,7 +3858,7 @@ def _tg_handle_bill(arg):
         if _tr_used and any(r is None for r in results) and os.environ.get("GEMINI_API_KEY", "").strip():
             conv2, _e2 = _gemini_bill_text(str(arg or "").translate(_BN))
             if conv2 and conv2 != raw:
-                _med_send("\U0001f50d কয়েকটা ওষুধ পাইনি, Gemini দিয়ে আবার বুঝলাম: " + html_lib.escape(conv2))
+                _med_send("\U0001f50d কয়েকটা ওষুধ পাইনি, আবার বুঝলাম: " + html_lib.escape(conv2) + "\n<i>\u2728 Gemini</i>")
                 return _tg_handle_bill(conv2)
         fm = lambda x: "{:,.2f}".format(x)
         lines, tot_m, tot_s, miss, any_shop = [], 0.0, 0.0, 0, False
